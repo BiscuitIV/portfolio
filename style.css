@@ -724,6 +724,9 @@ a.feed-post:focus-visible { outline-offset: calc(-1 * var(--s-1)); }
     letter-spacing: 0.04em;
 }
 
+/* Plain bold (<b>) for marked passages: no small caps, so whole sentences stay readable */
+.prose b { font-weight: 600; }
+
 /* ---------- Project spec sheet: title-block cells ---------- */
 .spec-sheet { margin-bottom: var(--s-7); }
 
@@ -953,6 +956,123 @@ video.fig-img { cursor: auto; }
 .re-values dd { margin: 0; }
 .re-total dd { font-size: var(--t-18); color: var(--accent); }
 
+/* 3D plates (battery page): a canvas with HTML part labels over it, a tool row and an info line.
+   Vertical swipes on the canvas still scroll the page; horizontal drags rotate the model */
+.scene-stage {
+    position: relative;
+    height: clamp(320px, 52vw, 520px);
+    margin: calc(-1 * var(--s-5)) calc(-1 * var(--s-5)) 0;
+    overflow: hidden;
+}
+
+.scene-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: pan-y;
+    cursor: grab;
+}
+
+.scene-canvas:active { cursor: grabbing; }
+.scene-canvas:focus-visible { outline-offset: calc(-1 * var(--s-1)); }
+
+.scene-status {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    margin: 0;
+}
+
+/* Each label is a zero-size button at its anchor point: a short leader up to the name tag */
+.scene-labels { position: absolute; inset: 0; pointer-events: none; }
+
+.scene-label {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    pointer-events: auto;
+}
+
+.scene-label::before {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 1px;
+    height: calc(var(--s-3) + var(--lift, 0px));
+    background: var(--ink-2);
+}
+
+.scene-label span {
+    position: absolute;
+    bottom: calc(var(--s-3) + var(--lift, 0px));
+    left: 0;
+    transform: translateX(-50%);
+    padding: 2px var(--s-2);
+    border: var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--paper);
+    white-space: nowrap;
+    transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.scene-label:focus-visible { outline: none; }
+.scene-label:focus-visible span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.scene-label.is-on span { border-color: var(--accent); color: var(--accent); }
+.scene-label.is-on::before { background: var(--accent); }
+
+.scene-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-3);
+    margin-top: var(--s-4);
+}
+
+.scene-bar p { margin: 0; }
+.scene-tools { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+
+.scene-extra { margin-top: var(--s-4); }
+.scene-readout { display: flex; flex-wrap: wrap; margin: 0; }
+.scene-readout > div { flex: 1 1 160px; }
+.scene-readout dd { margin: 0; }
+
+.scene-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-1) var(--s-4);
+    margin: var(--s-2) 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.scene-dot {
+    display: inline-block;
+    width: var(--s-2);
+    height: var(--s-2);
+    margin-right: var(--s-2);
+    border-radius: 50%;
+    /* --dot is set inline from the model's material colors, so the key matches the atoms */
+    background: var(--dot, var(--accent));
+}
+
+.scene-info { min-height: 2.9em; margin: var(--s-3) 0 0; }
+
+/* Hero plate (the battery page's opening cell): article width, centered on the text, with a taller stage */
+.fig.scene-hero {
+    --w: min(var(--article), calc(100vw - 2 * var(--gutter)));
+    width: var(--w);
+    margin-inline: calc(50% - var(--w) / 2);
+    margin-top: 0;
+}
+
+.scene-hero .scene-stage { height: clamp(440px, 62vw, 680px); }
+.scene-fallback { margin: 0; }
+
 /* ---------- Narrow screens: one column; index rows carry their own images, so the panel is dropped ---------- */
 @media (max-width: 860px) {
     .sheet-left {
@@ -982,6 +1102,7 @@ video.fig-img { cursor: auto; }
     .project-head { padding: var(--s-7) 0 var(--s-6); }
 
     .fig-plate { padding: var(--s-4); }
+    .scene-stage { margin: calc(-1 * var(--s-4)) calc(-1 * var(--s-4)) 0; }
     .toc-list { columns: 1; }
     .re-input { grid-template-columns: 1fr auto; gap: var(--s-1) var(--s-3); }
     .re-input input { grid-column: 1 / -1; grid-row: 2; }
@@ -991,7 +1112,7 @@ video.fig-img { cursor: auto; }
 
 /* ---------- Print and save-to-PDF: one column of content, no navigation; script.js opens the folds ---------- */
 @media print {
-    .panel, .jump, .hero-frame, .project-bar, .toc, .next-part, .lightbox, video { display: none !important; }
+    .panel, .jump, .hero-frame, .project-bar, .toc, .next-part, .lightbox, video, .scene-bar { display: none !important; }
 
     .sheet-left { width: auto; min-height: 0; padding: 0; gap: var(--s-6); }
     .intro { min-height: 0; }

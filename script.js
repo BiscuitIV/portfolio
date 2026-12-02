@@ -248,6 +248,476 @@ function polarSummary() {
         <tbody>${rows}</tbody></table>`;
 }
 
+// ---------- 3D plates (the battery page). Three.js is vendored in vendor/three and imported on first use, so pages
+// without a 3D figure never load it ----------
+let threeModule;
+const loadThree = () => (threeModule ??= import("./vendor/three/three.module.js"));
+
+// Disposers for live WebGL scenes. route() runs them before it replaces the article, so revisits don't leak contexts
+const sceneCleanup = [];
+
+const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const ease = t => t * t * (3 - 2 * t);
+
+// A draggable 3D plate: canvas, part labels, a tool row and an info line. setup(THREE, s) builds the model into
+// s.model and returns { pick, anchors, tick(dt), beforeRender() }: pick lists the meshes that carry userData.part,
+// anchors maps part ids to model-space points (null hides that label), and tick returns true while it needs frames
+function sceneFigure({ label, parts, tools = "", extra = "", hint, caption, wide = false, setup }) {
+    const fig = makeFigure("scene", `
+        <div class="scene-stage">
+            <canvas class="scene-canvas" tabindex="0" role="img" aria-label="${label}"></canvas>
+            <div class="scene-labels"></div>
+            <p class="scene-status mono-data muted">Loading 3D model…</p>
+        </div>
+        <div class="scene-bar">
+            <div class="scene-tools">${tools}</div>
+            <p class="mono-data muted">Drag or use the arrow keys to rotate</p>
+        </div>
+        ${extra ? `<div class="scene-extra">${extra}</div>` : ""}
+        <p class="caption scene-info" aria-live="polite">${hint}</p>`, caption);
+    // A wide plate breaks out of the text column to the article width, with a taller stage
+    if (wide) fig.classList.add("scene-hero");
+
+    const stage = fig.querySelector(".scene-stage");
+    const canvas = stage.querySelector("canvas");
+    const info = fig.querySelector(".scene-info");
+    const partById = Object.fromEntries(parts.map(p => [p.id, p]));
+    const labels = Object.fromEntries(parts.map(({ id, name }) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "bare mono-data scene-label";
+        button.hidden = true;
+        button.append(document.createElement("span"));
+        button.firstChild.textContent = name;
+        stage.querySelector(".scene-labels").append(button);
+        return [id, button];
+    }));
+
+    let disposed = false;
+    let teardown = () => {};
+    sceneCleanup.push(() => {
+        disposed = true;
+        teardown();
+    });
+
+    // Without WebGL the plate becomes a plain list of the parts
+    function fail() {
+        if (disposed) return;
+        const list = document.createElement("ul");
+        list.className = "marks scene-fallback";
+        list.innerHTML = parts.map(p => `<li><strong>${p.name}.</strong> ${p.text}</li>`).join("");
+        stage.replaceWith(list);
+        fig.querySelectorAll(".scene-bar, .scene-extra").forEach(el => { el.hidden = true; });
+        info.textContent = "3D model unavailable in this browser.";
+    }
+
+    loadThree().then(THREE => {
+        if (!disposed) start(THREE);
+    }).catch(fail);
+
+    function start(THREE) {
+        let renderer;
+        try {
+            renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+        } catch {
+            fail();
+            return;
+        }
+        renderer.localClippingEnabled = true;
+        // At least 2× even on 1× screens (supersampled, so thin layers and bonds stay crisp), up to 3× on dense ones
+        renderer.setPixelRatio(Math.min(3, Math.max(2, devicePixelRatio)));
+        // Neutral tone mapping keeps the materials close to their sRGB swatches (the legend dots use the same colors)
+        renderer.toneMapping = THREE.NeutralToneMapping;
+        stage.querySelector(".scene-status").hidden = true;
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(30, 1, 1, 2000);
+        // A soft studio environment (a gray room with a few bright panels, prefiltered once) gives the metals something
+        // to reflect and lets matte surfaces read as matte; the lights below add direction
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const room = new THREE.Scene();
+        const roomGeo = new THREE.BoxGeometry(1, 1, 1);
+        const roomMats = [];
+        // [brightness, size, position]: the room (seen from inside), then a ceiling softbox and three wall panels
+        [[0.32, [20, 12, 20], [0, 3, 0]], [5, [6, 0.2, 5], [0, 8.8, 0]], [2.5, [0.2, 4, 6], [-9.8, 4, 0]],
+            [3, [5, 4, 0.2], [2, 3, 9.8]], [1.2, [4, 3, 0.2], [-3, 2, -9.8]]].forEach(([gray, size, pos], k) => {
+            const m = new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(gray), side: k ? THREE.FrontSide : THREE.BackSide });
+            roomMats.push(m);
+            const mesh = new THREE.Mesh(roomGeo, m);
+            mesh.scale.set(...size);
+            mesh.position.set(...pos);
+            room.add(mesh);
+        });
+        const envTarget = pmrem.fromScene(room, 0.03);
+        roomGeo.dispose();
+        roomMats.forEach(m => m.dispose());
+        pmrem.dispose();
+        scene.environment = envTarget.texture;
+        scene.environmentIntensity = 0.55;
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x8c8c86, 1.0));
+        const key = new THREE.DirectionalLight(0xffffff, 2.1);
+        key.position.set(0.4, 0.7, 1);
+        const rim = new THREE.DirectionalLight(0xffffff, 0.6);
+        rim.position.set(-1, 0.4, -0.5);
+        // The pivot turns (drag, keys, view changes); the model inside it can be offset so a view stays centered
+        const pivot = new THREE.Group();
+        const model = new THREE.Group();
+        pivot.add(model);
+        scene.add(key, rim, pivot);
+
+        const accent = new THREE.Color(cssVar("--accent"));
+        const black = new THREE.Color(0);
+        const owned = new Map();
+        const textures = [];
+        // View: yaw and pitch of the pivot, the w × h box (model units) the camera frames, and the model's offset
+        const cur = { yaw: 0, pitch: 0, w: 40, h: 40, x: 0, y: 0, z: 0 };
+        let from = { ...cur };
+        let to = { ...cur };
+        let viewT = 1;
+        // Rotation still coasting after a fling (radians per second), slowed by friction each frame
+        const spin = { yaw: 0, pitch: 0 };
+        let visible = false;
+        let queued = false;
+        let prev = 0;
+
+        const s = {
+            model,
+            accent,
+            ink: new THREE.Color(cssVar("--ink")),
+            fig,
+            // Materials made through here belong to a part, so hovering or selecting it tints them. Shading is smooth;
+            // faceted parts (crystal grains) pass flatShading: true
+            material(part, params) {
+                const m = new THREE.MeshStandardMaterial(params);
+                if (!owned.has(part)) owned.set(part, []);
+                owned.get(part).push(m);
+                return m;
+            },
+            // A texture drawn on a w × h canvas by draw(ctx, w, h), repeating and filtered at the GPU's best anisotropy.
+            // Color maps pass color: true (sRGB); bump and roughness maps are data. Disposed with the scene
+            texture(draw, w, h, color = false) {
+                const c = document.createElement("canvas");
+                c.width = w;
+                c.height = h;
+                draw(c.getContext("2d"), w, h);
+                const t = new THREE.CanvasTexture(c);
+                t.wrapS = t.wrapT = THREE.RepeatWrapping;
+                t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+                if (color) t.colorSpace = THREE.SRGBColorSpace;
+                textures.push(t);
+                return t;
+            },
+            view(target, instant) {
+                spin.yaw = spin.pitch = 0;
+                from = { ...cur };
+                to = { ...cur, ...target };
+                viewT = instant || reduceMotion.matches ? 1 : 0;
+                if (viewT === 1) Object.assign(cur, to);
+                request();
+            },
+            setLabel(id, text) {
+                labels[id].firstChild.textContent = text;
+            },
+            request
+        };
+        const api = setup(THREE, s);
+
+        function rotate(dyaw, dpitch) {
+            const pitch = THREE.MathUtils.clamp(cur.pitch + dpitch, -1.3, 1.3) - cur.pitch;
+            // Shifting the tween ends too keeps a running view change from snapping back
+            for (const v of [cur, from, to]) {
+                v.yaw += dyaw;
+                v.pitch += pitch;
+            }
+            request();
+        }
+
+        function applyView() {
+            pivot.rotation.set(cur.pitch, cur.yaw, 0);
+            model.position.set(cur.x, cur.y, cur.z);
+            const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+            const dist = Math.max(cur.h / 2 / t, cur.w / 2 / (t * camera.aspect)) * 1.1;
+            camera.position.set(0, 0, dist);
+            camera.lookAt(0, 0, 0);
+            // Near and far hug the model, keeping depth precision for layers a fraction of a millimeter apart
+            camera.near = dist * 0.3;
+            camera.far = dist * 2;
+            camera.updateProjectionMatrix();
+        }
+
+        // Labels sit above their anchors; working up from the lowest, a tag that would overlap one already placed is
+        // lifted on a longer leader until it clears
+        const v = new THREE.Vector3();
+        const lead = parseFloat(cssVar("--s-3"));
+        function placeLabels() {
+            const w = canvas.clientWidth;
+            const h = canvas.clientHeight;
+            const shown = [];
+            for (const id in labels) {
+                const a = api.anchors[id];
+                const el = labels[id];
+                if (a) v.copy(a).applyMatrix4(model.matrixWorld).project(camera);
+                el.hidden = !a || v.z > 1;
+                if (!el.hidden) shown.push({ el, x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h });
+            }
+            const placed = [];
+            for (const p of shown.sort((a, b) => b.y - a.y)) {
+                const tag = p.el.firstChild;
+                const half = tag.offsetWidth / 2;
+                let bottom = p.y - lead;
+                for (let pass = 0; pass < placed.length; pass++) {
+                    const hit = placed.find(q => p.x - half < q.right && p.x + half > q.left && bottom > q.top && bottom - tag.offsetHeight < q.bottom);
+                    if (!hit) break;
+                    bottom = hit.top - 2;
+                }
+                placed.push({ left: p.x - half, right: p.x + half, top: bottom - tag.offsetHeight, bottom });
+                p.el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+                p.el.style.setProperty("--lift", `${(p.y - lead - bottom).toFixed(1)}px`);
+            }
+        }
+
+        // Frames run only while the plate is on screen and something changed or is still moving
+        function request() {
+            if (!queued && visible && !disposed) {
+                queued = true;
+                requestAnimationFrame(frame);
+            }
+        }
+        function frame(time) {
+            queued = false;
+            if (disposed || !visible) {
+                prev = 0;
+                return;
+            }
+            const dt = prev ? Math.min((time - prev) / 1000, 0.05) : 1 / 60;
+            let more = api.tick ? api.tick(dt) : false;
+            if (Math.hypot(spin.yaw, spin.pitch) > 0.05) {
+                rotate(spin.yaw * dt, spin.pitch * dt);
+                const k = Math.exp(-dt * 4);
+                spin.yaw *= k;
+                spin.pitch *= k;
+                more = true;
+            }
+            if (viewT < 1) {
+                viewT = Math.min(1, viewT + dt / 0.7);
+                const k = ease(viewT);
+                for (const key in to) cur[key] = from[key] + (to[key] - from[key]) * k;
+                more = true;
+            }
+            applyView();
+            scene.updateMatrixWorld();
+            api.beforeRender?.();
+            renderer.render(scene, camera);
+            placeLabels();
+            prev = more ? time : 0;
+            if (more) request();
+        }
+
+        // Selection: a hovered part (mesh or label) wins over a pinned one (clicked or tapped)
+        let hovered = null;
+        let pinned = null;
+        let shown;
+        function refresh() {
+            const id = hovered ?? pinned;
+            if (id === shown) return;
+            shown = id;
+            for (const [part, mats] of owned) {
+                for (const m of mats) {
+                    m.emissive.copy(part === id ? accent : black);
+                    m.emissiveIntensity = 0.45;
+                }
+            }
+            for (const k in labels) labels[k].classList.toggle("is-on", k === id);
+            const p = partById[id];
+            info.innerHTML = p ? `<strong>${p.name}.</strong> ${p.text}` : hint;
+            request();
+        }
+        for (const [id, el] of Object.entries(labels)) {
+            const enter = () => { hovered = id; refresh(); };
+            const leave = () => { hovered = null; refresh(); };
+            el.addEventListener("pointerenter", enter);
+            el.addEventListener("focus", enter);
+            el.addEventListener("pointerleave", leave);
+            el.addEventListener("blur", leave);
+            el.addEventListener("click", () => {
+                pinned = pinned === id ? null : id;
+                refresh();
+            });
+        }
+
+        // The raycaster ignores clipping planes, so hits in a cut-away region are skipped by hand; ghosted parts too
+        const ray = new THREE.Raycaster();
+        const ndc = new THREE.Vector2();
+        function partAt(e) {
+            const r = canvas.getBoundingClientRect();
+            ndc.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2);
+            ray.setFromCamera(ndc, camera);
+            const hits = ray.intersectObjects(api.pick, false).filter(({ object, point }) => {
+                const m = object.material;
+                if (!object.visible || (m.opacity < 0.5 && !object.userData.fallback)) return false;
+                const planes = m.clippingPlanes || [];
+                if (!planes.length) return true;
+                const out = planes.map(p => p.distanceToPoint(point) < 0);
+                return !(m.clipIntersection ? out.every(Boolean) : out.some(Boolean));
+            });
+            // A fallback volume (double-sided, so the ray enters and leaves it) yields to any part hit inside it
+            let hit = hits[0];
+            if (hit?.object.userData.fallback) {
+                const exit = hits.find(h => h !== hit && h.object === hit.object)?.distance ?? Infinity;
+                hit = hits.find(h => !h.object.userData.fallback && h.distance < exit) || hit;
+            }
+            return hit ? hit.object.userData.part : null;
+        }
+
+        // A drag turns the model 0.008 rad per pixel. Its speed over the last moves is kept, so a fling coasts on
+        // after release (not under reduced motion); a pause before letting go leaves it still
+        let drag = null;
+        canvas.addEventListener("pointerdown", e => {
+            if (e.button !== 0) return;
+            drag = { x: e.clientX, y: e.clientY, moved: 0, time: e.timeStamp, vyaw: 0, vpitch: 0 };
+            spin.yaw = spin.pitch = 0;
+            canvas.setPointerCapture(e.pointerId);
+        });
+        canvas.addEventListener("pointermove", e => {
+            if (drag) {
+                const dx = e.clientX - drag.x;
+                const dy = e.clientY - drag.y;
+                const dt = Math.max(1, e.timeStamp - drag.time) / 1000;
+                const k = Math.min(1, dt / 0.05);
+                drag = {
+                    x: e.clientX, y: e.clientY, moved: drag.moved + Math.abs(dx) + Math.abs(dy), time: e.timeStamp,
+                    vyaw: drag.vyaw + (dx * 0.008 / dt - drag.vyaw) * k, vpitch: drag.vpitch + (dy * 0.008 / dt - drag.vpitch) * k
+                };
+                rotate(dx * 0.008, dy * 0.008);
+            } else if (e.pointerType === "mouse") {
+                hovered = partAt(e);
+                refresh();
+            }
+        });
+        canvas.addEventListener("pointerup", e => {
+            if (drag && drag.moved < 5) {
+                const id = partAt(e);
+                pinned = id === pinned ? null : id;
+                refresh();
+            } else if (drag && !reduceMotion.matches && e.timeStamp - drag.time < 80) {
+                spin.yaw = THREE.MathUtils.clamp(drag.vyaw, -6, 6);
+                spin.pitch = THREE.MathUtils.clamp(drag.vpitch, -6, 6);
+                request();
+            }
+            drag = null;
+        });
+        canvas.addEventListener("pointercancel", () => { drag = null; });
+        canvas.addEventListener("pointerleave", () => {
+            if (drag) return;
+            hovered = null;
+            refresh();
+        });
+        canvas.addEventListener("keydown", e => {
+            const step = { ArrowLeft: [-0.15, 0], ArrowRight: [0.15, 0], ArrowUp: [0, -0.12], ArrowDown: [0, 0.12] }[e.key];
+            if (!step) return;
+            e.preventDefault();
+            rotate(...step);
+        });
+
+        const io = new IntersectionObserver(([entry]) => {
+            visible = entry.isIntersecting;
+            request();
+        });
+        io.observe(stage);
+        const ro = new ResizeObserver(([entry]) => {
+            const { width, height } = entry.contentRect;
+            if (!width || !height) return;
+            renderer.setSize(width, height, false);
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+            request();
+        });
+        ro.observe(stage);
+
+        teardown = () => {
+            io.disconnect();
+            ro.disconnect();
+            scene.traverse(o => {
+                o.geometry?.dispose();
+                [].concat(o.material || []).forEach(m => m.dispose());
+            });
+            textures.forEach(t => t.dispose());
+            envTarget.dispose();
+            renderer.dispose();
+            renderer.forceContextLoss();
+        };
+    }
+
+    return fig;
+}
+
+// Repeatable pseudo-random numbers in [0, 1) (mulberry32), so scattered parts land in the same place every visit
+function seeded(seed) {
+    return () => {
+        seed = (seed + 0x6D2B79F5) | 0;
+        let r = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+// 18650 jelly roll, outward from the center pin: each repeat is a double-sided anode, separator, double-sided cathode,
+// separator. [part, material, offset within the repeat (mm), thickness]. The layers touch, as they do in a real roll,
+// and all are drawn the same height. A real roll repeats about every 0.31–0.33 mm over some 19 turns (coatings 60–65 µm
+// a side, copper foil 8–10 µm, aluminum 12–15 µm, separators 12–20 µm); this one is twice as thick over 8.75 turns, the
+// coatings at twice their real thickness and the foils and separators at 40 µm (two to four times), so each still
+// shows as a line of its own. The cell is tabless: each foil's bare edge (the fifth entry, the side it stands out of: 1 top,
+// −1 bottom) runs the whole length of the electrode and stands margin mm beyond the coated height, aluminum out of the
+// top and copper out of the bottom, under a collector plate at each end. The coated roll is 56.7 mm tall; with its foil
+// edges and plates it fills the can from the floor to under the top insulator disc, below the groove. turns must end on
+// a three-quarter turn: the unrolled tail then shows its outer face, where the staircase is, to the camera
+const ROLL = {
+    core: 2.2,
+    pitch: 0.66,
+    turns: 8.75,
+    peel: 1.5,
+    y: -2.6,
+    height: 56.7,
+    margin: 0.8,
+    perTurn: 128,
+    // Unrolled, the peeled layers' ends are cut on a slant (share of the peel, top to bottom)
+    slant: 0.16,
+    layers: [
+        ["anode", "graphite", 0, 0.13],
+        ["anode", "copper", 0.13, 0.04, -1],
+        ["anode", "graphite", 0.17, 0.13],
+        ["separator", "separator", 0.3, 0.04],
+        ["cathode", "oxide", 0.34, 0.12],
+        ["cathode", "aluminum", 0.46, 0.04, 1],
+        ["cathode", "oxide", 0.5, 0.12],
+        ["separator", "separator", 0.62, 0.04]
+    ]
+};
+
+// Share of the peeled length each roll layer keeps, halfway up. Every layer is cut back further than the one inside it,
+// so the peeled tail steps down like a staircase and each shows as its own strip, shortest first: the outer separator,
+// the cathode's outer coating, its aluminum foil, its inner coating, the inner separator, then the anode's outer
+// coating, its copper foil and its inner coating. edge (−1 bottom to 1 top) slants the cut: the top of each layer runs
+// further than its bottom
+const peelKept = (i, edge = 0) => 0.92 - 0.1 * i + edge * ROLL.slant / 2;
+
+// Centerline point of roll layer i at spiral angle φ, with u (0–1) of its outer turns peeled off along the tangent;
+// edge (−1 to 1) is the height on the layer, for the slanted cut, and kept overrides the share of the peel it keeps.
+// Returns [x, z, nx, nz]: the point and the outward normal its thickness is laid along
+function rollPoint(i, phi, u, edge = 0, kept = peelKept(i, edge)) {
+    const { core, pitch, turns, peel, layers } = ROLL;
+    const [, , off, thick] = layers[i];
+    const r = f => core + pitch * f / (2 * Math.PI) + off + thick / 2;
+    // Spiral position is (-r cos φ, r sin φ): at φ = π/2 (mod 2π) it faces +z and runs toward +x
+    const end = 2 * Math.PI * turns;
+    const at = end - u * 2 * Math.PI * peel;
+    if (phi <= at) return [-r(phi) * Math.cos(phi), r(phi) * Math.sin(phi), -Math.cos(phi), Math.sin(phi)];
+    const rp = r(at);
+    const s = Math.min(phi - at, kept * 2 * Math.PI * peel) * rp;
+    const [tx, tz, nx, nz] = [Math.sin(at), Math.cos(at), -Math.cos(at), Math.sin(at)];
+    return [nx * rp + tx * s, nz * rp + tz * s, nx, nz];
+}
+
 const figures = {
     // True-scale section overlay, each airfoil at its own chord from a shared leading edge (SVG units are mm, y up)
     airfoils() {
@@ -425,6 +895,1059 @@ const figures = {
         alt.addEventListener("input", update);
         update();
         return fig;
+    },
+
+    // Cylindrical 18650 cell (units are mm): wrap, steel can with its groove and crimp, cap assembly (top cover, PTC
+    // ring, safety vent, CID, gasket), insulator disc, center pin, collector plates and the tabless jelly roll; shown whole, cut away or
+    // with its outer turns unrolled. Cap part thicknesses follow typical patent and teardown figures: top cover 0.3 mm,
+    // PTC 0.25 mm, vent 0.3 mm, can wall 0.25 mm (125–250 µm measured on commercial cells, NASA NTRS 20210024752)
+    cell() {
+        const parts = [
+            { id: "terminal", name: "Positive terminal", text: "The cap assembly on top is the positive terminal. Under the top cover sit a PTC ring, which limits current when it heats up, and an aluminum safety vent welded at its center to the CID, the disc the cathode tab is welded to. If gas pressure bulges the vent, it tears the weld and interrupts the current (CID: current interrupt device); higher still, the vent's scored ring splits and lets the gas out." },
+            { id: "wrap", name: "Insulating wrap", text: "A thin plastic sleeve shrunk over the can. The whole can, including the crimped rim around the positive cap, is the negative terminal, so the wrap and white plastic insulator rings on both shoulders keep it from touching other cells or metal; only the cap and a small pad in the middle of the bottom are left bare as contacts." },
+            { id: "can", name: "Steel can", text: "The nickel-plated steel case is the negative terminal. A groove rolled near the top holds the cap assembly, and the rim is crimped over a plastic gasket that seals the electrolyte in and insulates the cap from the can." },
+            { id: "cathode", name: "Cathode", text: "The cathode has an affinity to gain electrons (reduction). It is a metal oxide, such as LCO, NMC or LFP, coated on both sides of aluminum foil." },
+            { id: "separator", name: "Separator", text: "A microporous membrane that insulates electrons from passing from one electrode to the other, preventing short circuits, while the electrolyte in its pores lets lithium ions through." },
+            { id: "anode", name: "Anode", text: "The anode has an affinity to lose electrons (oxidation). It is usually graphite coated on both sides of copper foil." },
+            { id: "collectors", name: "Collector plates", text: "The cell is tabless. Instead of one narrow tab per electrode, each foil is left bare along one whole edge: the aluminum edge stands out of the top of the roll and the copper edge out of the bottom. Each edge is gathered under a slotted metal plate and welded to it, so current leaves every turn of the electrode by a short path, which lowers resistance and heat. A short lead joins the top plate to the cap (+); the bottom plate is welded to the can (–). The slots let electrolyte in and gas out." },
+            { id: "pin", name: "Center pin", text: "A hollow steel tube in the middle of the roll. It keeps the roll from collapsing and gives gas a path up to the vent." },
+            { id: "insulators", name: "Insulator disc", text: "A plastic disc over the top collector plate keeps it and the roll's positive edge from touching the can, which is negative, where the groove narrows it. The bottom needs none: the anode's plate is welded straight to the can." },
+            { id: "electrolyte", name: "Electrolyte", text: "Lithium salts in an organic liquid, soaked into the separator and the electrodes. It is conductive to lithium ions yet still insulating of electrons." }
+        ];
+        const modes = [["whole", "Whole cell"], ["cutaway", "Cutaway"], ["unrolled", "Unrolled"]];
+
+        return sceneFigure({
+            wide: true,
+            label: "Rotatable 3D model of a cylindrical 18650 lithium-ion cell: wrapped steel can, cap assembly with PTC ring, safety vent and current interrupt device, insulator disc, center pin, and a tabless wound roll of anode, separator and cathode layers with a collector plate welded to each end",
+            parts,
+            tools: modes.map(([mode, name]) => `<button type="button" class="bare mono chip" data-mode="${mode}" aria-pressed="${mode === "cutaway"}">${name}</button>`).join(""),
+            hint: "Hover or tap a part, or Tab to a label, to read what it does.",
+            caption: "A cylindrical 18650 cell, 18 mm across and 65 mm tall, its roll drawn with half the real number of turns, each layer about twice its real thickness · drag to rotate",
+            setup(THREE, s) {
+                const { layers, turns, peel, perTurn, y: rollY } = ROLL;
+                // Both coatings are black powders, as in a real cell: graphite and the cathode oxide look the same, so the
+                // electrodes are told apart by their foils (copper and aluminum) and by position. Calendering presses the
+                // coatings smooth, so they have a soft, grainy sheen rather than a dead-flat finish; the gasket and the
+                // PTC ring are satin, and the wrap is matte
+                const colors = {
+                    graphite: "#141416", copper: "#C27A4A", oxide: "#141416", aluminum: "#C9CCD0", separator: "#F2F1EC",
+                    steel: "#A8ACB1", cap: "#B9BDC2", nickel: "#B3AFA4", wrap: "#2F4F4A", gasket: "#18191B", ptc: "#2B2C30",
+                    insulator: "#E4DDCB", ring: "#F3F2EE"
+                };
+                const side = THREE.DoubleSide;
+                const metal = { roughness: 0.35, metalness: 0.35 };
+                const matte = { roughness: 1, metalness: 0 };
+                const satin = { roughness: 0.68, metalness: 0 };
+                const mats = {};
+                const mat = (part, name, extra = {}) =>
+                    (mats[`${part}/${name}`] ??= s.material(part, { color: colors[name], roughness: 0.6, metalness: 0.1, side, ...extra }));
+
+                // Surface detail, drawn once: base + amp × noise. The noise is tileable value noise, octaves of random
+                // lattices (cells of 16, 8, 4 and 2 texels) smoothly interpolated, so the grain survives mipmapping instead
+                // of averaging out to flat gray. Streaks run along the texture's x or y: mostly one value per row or
+                // column, plus some grain. Bump maps take it as height, roughness maps as a factor on the roughness
+                const noise = (seed, along, base = 0, amp = 1) => (ctx, w, h) => {
+                    const rand = seeded(seed);
+                    const octaves = [[16, 0.4], [8, 0.3], [4, 0.2], [2, 0.1]].map(([cell, weight]) => {
+                        const nx = Math.max(1, Math.round(w / cell));
+                        const ny = Math.max(1, Math.round(h / cell));
+                        return { cell, weight, nx, ny, grid: Array.from({ length: nx * ny }, rand) };
+                    });
+                    const at = (x, y) => octaves.reduce((sum, { cell, weight, nx, ny, grid }) => {
+                        const [gx, gy] = [x / cell, y / cell];
+                        const [x0, y0] = [Math.floor(gx), Math.floor(gy)];
+                        const [fx, fy] = [ease(gx - x0), ease(gy - y0)];
+                        const g = (i, j) => grid[(j % ny) * nx + (i % nx)];
+                        const top = g(x0, y0) + (g(x0 + 1, y0) - g(x0, y0)) * fx;
+                        const bottom = g(x0, y0 + 1) + (g(x0 + 1, y0 + 1) - g(x0, y0 + 1)) * fx;
+                        return sum + weight * (top + (bottom - top) * fy);
+                    }, 0);
+                    const img = ctx.createImageData(w, h);
+                    for (let y = 0; y < h; y++) {
+                        for (let x = 0; x < w; x++) {
+                            const v = along === "x" ? 0.75 * at(0, y) + 0.25 * at(x, y) : along === "y" ? 0.75 * at(x, 0) + 0.25 * at(x, y) : at(x, y);
+                            // Stretch the contrast: summed octaves bunch up around one half
+                            const n = Math.min(1, Math.max(0, (v - 0.5) * 2.4 + 0.5));
+                            const k = (y * w + x) * 4;
+                            img.data.fill(255 * (base + amp * n), k, k + 3);
+                            img.data[k + 3] = 255;
+                        }
+                    }
+                    ctx.putImageData(img, 0, 0);
+                };
+                // Roll textures are laid out in millimeters (u along the winding, v down the height); repeat sets the tile
+                const tiled = (draw, size, mm) => {
+                    const t = s.texture(draw, size, size);
+                    t.repeat.set(1 / mm, 1 / mm);
+                    return t;
+                };
+                // The coatings and the separator are plain, untextured surfaces. The foils carry rolling streaks along the
+                // winding, in their roughness and, faintly, their surface
+                const streaks = tiled(noise(13, "x", 0.45, 0.55), 256, 4);
+                const coat = { roughness: 0.75, metalness: 0 };
+                const foil = { ...metal, roughnessMap: streaks, bumpMap: streaks, bumpScale: 0.5 };
+                const finish = {
+                    graphite: coat, oxide: coat, copper: foil, aluminum: foil,
+                    separator: { ...matte, roughness: 0.9 }
+                };
+                const pick = [];
+                const add = (geo, material, part, place) => {
+                    const mesh = new THREE.Mesh(geo, material);
+                    mesh.userData.part = part;
+                    place?.(mesh);
+                    s.model.add(mesh);
+                    pick.push(mesh);
+                    return mesh;
+                };
+                const V = (x, y, z) => new THREE.Vector3(x, y, z);
+                // Turned parts: [radius, y] profiles, 128 segments round the axis, smooth shaded. Every inner profile point
+                // is doubled: the zero-length step between the two copies stops the lathe from averaging normals across
+                // the corner, so steps such as the terminal's raised button and the groove stay sharp creases. Rings are
+                // closed rectangles in profile. Every profile is wound counterclockwise in (r, y), out along the bottom and
+                // up the outside (an open one counts as closed by its ends), which puts the lathe's front faces on the
+                // outside of the part
+                const lathe = points => {
+                    const area = points.reduce((sum, [r, y], k) => {
+                        const [r2, y2] = points[(k + 1) % points.length];
+                        return sum + r * y2 - r2 * y;
+                    }, 0);
+                    const profile = area < 0 ? [...points].reverse() : points;
+                    return new THREE.LatheGeometry(profile.flatMap(([r, y], k) => {
+                        const v = new THREE.Vector2(r, y);
+                        return k === 0 || k === profile.length - 1 ? [v] : [v, v.clone()];
+                    }), 128);
+                };
+                const ring = (r0, r1, y0, y1) => lathe([[r0, y0], [r1, y0], [r1, y1], [r0, y1], [r0, y0]]);
+
+                // The clipped parts are hollow surfaces, so a cut would show their insides. Their back faces, seen only
+                // through a cut, are drawn flat in a darker shade of the part's color instead, so each cut part reads as
+                // a solid section
+                const solid = m => {
+                    m.onBeforeCompile = shader => {
+                        shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>",
+                            "#include <opaque_fragment>\n\tif (!gl_FrontFacing) gl_FragColor.rgb = diffuseColor.rgb * 0.6 + totalEmissiveRadiance;");
+                    };
+                    m.customProgramCacheKey = () => "solid-section";
+                    return m;
+                };
+
+                // Outside: the can (flat bottom, wall, the groove that seats the cap, rim crimped over the gasket) under
+                // its wrap, then the cap assembly. These shell materials are the ones cut in half when the roll is unrolled
+                const shell = new Set();
+                const shellMat = (part, name, extra) => {
+                    const m = solid(mat(part, name, extra));
+                    shell.add(m);
+                    return m;
+                };
+                // The can is a closed profile, out along the flat bottom, up the outside and back down the inside, so its
+                // 0.25 mm wall (0.3 mm bottom) has a thickness where it is cut. Drawn steel, with faint axial streaks
+                const drawn = s.texture(noise(14, "y", 0.6, 0.4), 512, 4);
+                drawn.repeat.set(6, 1);
+                add(lathe([[0, -32.35], [8.6, -32.35], [8.9, -32.28], [9.07, -32.1], [9.07, 27.3], [8.52, 27.9],
+                    [8.52, 28.6], [9.07, 29.2], [9.07, 31.2], [8.77, 31.85], [7.7, 32.02], [7.62, 31.86], [8.57, 31.68], [8.82, 31.15],
+                    [8.82, 29.3], [8.27, 28.7], [8.27, 27.8], [8.82, 27.2], [8.82, -32.05], [0, -32.05]]),
+                    shellMat("can", "steel", { ...metal, roughnessMap: drawn }), "can");
+
+                // White plastic insulator rings sit on both shoulders: on top around the positive cap, so nothing touching
+                // it can bridge to the crimped rim, which is part of the negative can; on the bottom around the negative
+                // pad, which leaves 11 mm of bare can exposed as the contact. The wrap is shrunk over both rings' edges
+                add(ring(4.55, 8.55, 32.04, 32.19), shellMat("wrap", "ring", { roughness: 0.55, metalness: 0 }), "wrap");
+                add(ring(5.6, 8.55, -32.47, -32.35), shellMat("wrap", "ring"), "wrap");
+
+                // The wrap is a 0.08 mm printed PVC sleeve, matte, which takes the cell to 18.3 mm across. Its label
+                // texture runs u round the cell and v up it (set from height below, since the lathe spaces v by profile
+                // point); the text reads along the axis, centered where the whole-cell view faces
+                const label = s.texture((ctx, w, h) => {
+                    ctx.fillStyle = colors.wrap;
+                    ctx.fillRect(0, 0, w, h);
+                    ctx.fillStyle = "#C9D2CE";
+                    ctx.fillRect(0, h * 0.075, w, 5);
+                    ctx.fillRect(0, h * 0.905, w, 5);
+                    ctx.translate(w * 0.5 / (2 * Math.PI), h / 2);
+                    ctx.rotate(-Math.PI / 2);
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    ctx.font = `600 54px ${cssVar("--font")}`;
+                    ctx.fillText("Li-ion  18650", 0, -30);
+                    ctx.font = `500 34px ${cssVar("--font")}`;
+                    ctx.fillText("3.6 V  ·  Rechargeable", 0, 32);
+                }, 1024, 1152, true);
+                // At each end the wrap is shrunk over the can's shoulder and the edge of the insulator ring
+                const wrapProfile = [[7.9, -32.55], [8.65, -32.53], [8.85, -32.42], [9.0, -32.25], [9.15, -32.05], [9.15, 27.25], [8.6, 27.85], [8.6, 28.65],
+                    [9.15, 29.25], [9.15, 31.15], [8.95, 31.9], [8.75, 32.12], [8.6, 32.24], [8.1, 32.26]];
+                const wrap = lathe(wrapProfile);
+                const [wy0, wy1] = [wrapProfile[0][1], wrapProfile.at(-1)[1]];
+                const { position: wp, uv: wuv } = wrap.attributes;
+                for (let k = 0; k < wp.count; k++) wuv.setY(k, (wp.getY(k) - wy0) / (wy1 - wy0));
+                add(wrap, shellMat("wrap", "wrap", {
+                    ...matte, roughness: 0.92, map: label, color: "#FFFFFF",
+                    // The wrap sits a fraction of a millimeter over the can; the offset keeps the can from showing through
+                    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4
+                }), "wrap");
+
+                // Cap assembly, top down: a stamped, nickel-plated top cover (a hat: flat top 6.5 mm across with a rounded
+                // edge, a steep conical side with four vent holes, on a flat flange), the PTC ring, the aluminum
+                // safety vent (dished down to a dimple at its center, with a scored ring that splits under pressure), a
+                // plastic ring, and the CID plate, a perforated aluminum disc welded to the vent's dimple, with the lead
+                // from the top collector plate welded under it. A polypropylene gasket, U-shaped in section, holds the rims of the stack and sits on the
+                // groove; the can's rim is crimped over it. The hat stands about 0.5 mm proud of the shoulder, making
+                // the cell 65.25 mm tall
+                add(lathe([[0, 32.7], [3.25, 32.7], [3.55, 32.58], [4.3, 31.65], [7.8, 31.65], [7.8, 31.35], [4.05, 31.35],
+                    [3.3, 32.3], [3.0, 32.4], [0, 32.4]]), shellMat("terminal", "cap", { roughness: 0.28, metalness: 0.55 }), "terminal");
+                // Vent holes: four wide openings in the cone, nearly the height of the button's side, taking up about half
+                // of the way round. Each is a dark arc of the cone itself, 0.75 rad (about 2.9 mm) wide over the middle 70%
+                // of its 1.2 mm slant. It sits 0.03 mm out along the cone's normal, with a polygon offset so it doesn't
+                // z-fight the cover
+                const cone = [[3.55, 32.58], [4.3, 31.65]];
+                const [cr, cy] = [cone[1][0] - cone[0][0], cone[1][1] - cone[0][1]];
+                const slant = Math.hypot(cr, cy);
+                const lift = [-cy / slant * 0.03, cr / slant * 0.03];
+                const ventProfile = [0.85, 0.15].map(f => new THREE.Vector2(cone[0][0] + cr * f + lift[0], cone[0][1] + cy * f + lift[1]));
+                const ventMat = shellMat("terminal", "vent", { ...satin, color: "#0E0F11", polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+                for (let k = 0; k < 4; k++) add(new THREE.LatheGeometry(ventProfile, 24, Math.PI / 4 + k * Math.PI / 2 - 0.375, 0.75), ventMat, "terminal");
+                add(lathe([[7.25, 30.5], [8.22, 30.5], [8.22, 29.35], [8.77, 29.35], [8.77, 31.15], [8.52, 31.62], [7.62, 31.8],
+                    [7.55, 31.8], [7.55, 31.68], [8.25, 31.68], [8.25, 30.77], [7.25, 30.77], [7.25, 30.5]]),
+                    shellMat("can", "gasket", satin), "can");
+                const inner = [];
+                const keep = mesh => (inner.push(mesh), mesh);
+                keep(add(ring(4.6, 7.6, 31.12, 31.33), shellMat("terminal", "ptc", satin), "terminal"));
+                keep(add(lathe([[0, 29.61], [1.2, 29.61], [2.6, 30.8], [7.6, 30.8], [7.6, 31.1], [3.45, 31.1], [3.3, 30.96],
+                    [3.15, 31.1], [2.5, 31.1], [1.1, 29.9], [0, 29.9]]), shellMat("terminal", "aluminum", metal), "terminal"));
+                keep(add(ring(4.4, 7.2, 29.62, 30.78), shellMat("terminal", "gasket", satin), "terminal"));
+                const cid = new THREE.Shape().absarc(0, 0, 6.6, 0, Math.PI * 2);
+                for (let k = 0; k < 6; k++) cid.holes.push(new THREE.Path().absarc(3.2 * Math.cos(k * Math.PI / 3), 3.2 * Math.sin(k * Math.PI / 3), 0.8, 0, Math.PI * 2, true));
+                keep(add(new THREE.ExtrudeGeometry(cid, { depth: 0.3, bevelEnabled: false, curveSegments: 32 }),
+                    shellMat("terminal", "aluminum", metal), "terminal", m => {
+                        m.rotation.x = -Math.PI / 2;
+                        m.position.y = 29.3;
+                    }));
+                // Tabless current collection: a 0.3 mm collector plate on each end of the roll, on the bare foil edges
+                // that stand margin mm beyond the coatings. Each plate is a disc with a center hole for the pin and six
+                // radial slots that let electrolyte in and gas out. The top one is aluminum, on the cathode's edge, and a
+                // short lead (1.8 mm wide, 0.1 mm thick) rises from it through the insulator disc's center hole and folds
+                // in under the CID plate; the bottom one is nickel-plated, on the anode's copper edge, and sits on the
+                // can's floor, welded to it
+                const { margin } = ROLL;
+                const rollTop = rollY + ROLL.height / 2;
+                const rollBottom = rollY - ROLL.height / 2;
+                const plateShape = new THREE.Shape().absarc(0, 0, 8.45, 0, Math.PI * 2);
+                plateShape.holes.push(new THREE.Path().absarc(0, 0, 1.5, 0, Math.PI * 2, true));
+                for (let k = 0; k < 6; k++) {
+                    const a = Math.PI / 6 + k * Math.PI / 3;
+                    const [c, sn] = [Math.cos(a), Math.sin(a)];
+                    plateShape.holes.push(new THREE.Path()
+                        .absarc(3 * c, 3 * sn, 0.45, a + Math.PI / 2, a + 3 * Math.PI / 2, false)
+                        .absarc(7 * c, 7 * sn, 0.45, a - Math.PI / 2, a + Math.PI / 2, false));
+                }
+                const plate = (name, y0, y1) => keep(add(new THREE.ExtrudeGeometry(plateShape, { depth: y1 - y0, bevelEnabled: false, curveSegments: 24 }),
+                    mat("collectors", name, metal), "collectors", m => {
+                        m.rotation.x = -Math.PI / 2;
+                        m.position.y = y0;
+                    }));
+                const plateTop = rollTop + margin + 0.3;
+                plate("aluminum", rollTop + margin + 0.01, plateTop);
+                plate("nickel", -32.03, rollBottom - margin - 0.01);
+                const lead = (w, h, d, x, y, z) => keep(add(new THREE.BoxGeometry(w, h, d), mat("collectors", "aluminum", metal), "collectors", m => m.position.set(x, y, z)));
+                lead(0.1, 29.29 - plateTop, 1.8, 1.7, (plateTop + 29.29) / 2, -0.8);
+                lead(1.75, 0.1, 1.8, 0.875, 29.24, -0.8);
+                // The insulator disc over the top plate (its center hole wide enough for the lead), and the hollow center
+                // pin through both plates
+                keep(add(ring(2.6, 8.5, plateTop + 0.03, plateTop + 0.23), shellMat("insulators", "insulator"), "insulators"));
+                keep(add(ring(1.05, 1.3, rollBottom - margin, plateTop), solid(mat("pin", "steel", metal)), "pin"));
+
+                const electrolyte = new THREE.Mesh(new THREE.CylinderGeometry(8.7, 8.7, ROLL.height + 2 * margin + 0.6, 128), s.material("electrolyte", {
+                    color: s.accent.clone().lerp(new THREE.Color(1, 1, 1), 0.55), transparent: true, opacity: 0.12, depthWrite: false, side
+                }));
+                electrolyte.position.y = rollY;
+                s.model.add(electrolyte);
+
+                // Roll ribbons: 12 vertices per sample, a pair for each of the inner, outer, top and bottom faces, and
+                // four more for an end cap across the layer's section. The roll is not clipped like the other parts:
+                // its cutaway is built into the index, which leaves out the quarter turn that the clipping planes remove
+                // (φ from π/2 to π on every turn) and caps the layer on both sides of the gap, so the cut shows solid
+                // bands of each material instead of hollow ribbons. Samples fall exactly on those angles
+                const samples = turns * perTurn + 1;
+                const end = 2 * Math.PI * turns;
+                const quarter = perTurn / 4;
+                const ribbonIndex = cutaway => {
+                    const index = [];
+                    const cap = j => {
+                        const c = j * 12 + 8;
+                        index.push(c, c + 1, c + 2, c + 1, c + 3, c + 2);
+                    };
+                    for (let j = 0; j < samples - 1; j++) {
+                        const gone = cutaway && j % perTurn >= quarter && j % perTurn < 2 * quarter;
+                        if (cutaway && (j % perTurn === quarter || j % perTurn === 2 * quarter)) cap(j);
+                        if (gone) continue;
+                        for (let f = 0; f < 4; f++) {
+                            const a = j * 12 + f * 2;
+                            index.push(a, a + 1, a + 12, a + 1, a + 13, a + 12);
+                        }
+                    }
+                    cap(0);
+                    cap(samples - 1);
+                    return new THREE.Uint16BufferAttribute(index, 1);
+                };
+                const indexes = { whole: ribbonIndex(false), cutaway: ribbonIndex(true) };
+                const ribbons = layers.map(([part, name], i) => {
+                    const geo = new THREE.BufferGeometry();
+                    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(samples * 36), 3));
+                    geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(samples * 24), 2));
+                    geo.setIndex(indexes.whole);
+                    return keep(add(geo, mat(part, name, finish[name]), part));
+                });
+
+                const { height } = ROLL;
+
+                // Label points: on the cut face for the cutaway, along the peeled tail when unrolled
+                const onCut = (i, y, turn) => {
+                    const [x, z] = rollPoint(i, Math.PI / 2 + 2 * Math.PI * turn, 0);
+                    return V(x, y, z);
+                };
+                const cut = {
+                    anode: onCut(2, 18, 7), separator: onCut(3, 6, 7), cathode: onCut(6, -6, 7), electrolyte: onCut(7, -18, 4),
+                    collectors: V(5.5, plateTop, 0), pin: V(0.9, -24, 0.9), terminal: V(0, 32.8, -1.5)
+                };
+                const whole = { terminal: V(0, 32.8, -1.5), wrap: V(8.15, -20, 4.3), can: V(2.4, -32.4, 4.6) };
+                // Middle of the strip each part shows along the top of the staircase (separator: the front layer)
+                const stair = i => [i, i === 7 ? peelKept(7, 1) / 2 : (peelKept(i, 1) + peelKept(i + 1, 1)) / 2];
+                const tailAt = { anode: stair(1), separator: stair(7), cathode: stair(5) };
+                const tail = { anode: V(), separator: V(), cathode: V(), collectors: V(-4.5, plateTop, -5) };
+
+                function layout(u) {
+                    ribbons.forEach((mesh, i) => {
+                        const [, , , thick, bare = 0] = layers[i];
+                        const pos = mesh.geometry.attributes.position.array;
+                        const uv = mesh.geometry.attributes.uv.array;
+                        // A foil's bare edge stands margin beyond the coatings, out of the top or the bottom
+                        const top = rollY + height / 2 + (bare > 0 ? margin : 0);
+                        const bottom = rollY - height / 2 - (bare < 0 ? margin : 0);
+                        const tall = top - bottom;
+                        // Top and bottom edges are placed separately: on the peeled tail they end at different
+                        // lengths, which slants the cut
+                        const faces = (phi, edge) => {
+                            const [x, z, nx, nz] = rollPoint(i, phi, u, edge);
+                            const d = thick / 2;
+                            return [x - nx * d, z - nz * d, x + nx * d, z + nz * d];
+                        };
+                        // Texture coordinates in mm: u along the winding (distance along the top inner edge), v down
+                        // the height, or across the thickness on the top and bottom faces
+                        let along = 0;
+                        for (let j = 0; j < samples; j++) {
+                            const phi = end * j / (samples - 1);
+                            const [ix, iz, ox, oz] = faces(phi, 1);
+                            const [jx, jz, px, pz] = faces(phi, -1);
+                            pos.set([ix, top, iz, jx, bottom, jz, ox, top, oz, px, bottom, pz,
+                                ix, top, iz, ox, top, oz, jx, bottom, jz, px, bottom, pz,
+                                ix, top, iz, jx, bottom, jz, ox, top, oz, px, bottom, pz], j * 36);
+                            if (j) along += Math.hypot(ix - pos[j * 36 - 36], iz - pos[j * 36 - 34]);
+                            uv.set([along, 0, along, tall, along, 0, along, tall, along, 0, along, thick, along, 0, along, thick,
+                                along, 0, along, tall, along, 0, along, tall], j * 24);
+                        }
+                        mesh.geometry.attributes.position.needsUpdate = true;
+                        mesh.geometry.attributes.uv.needsUpdate = true;
+                        mesh.geometry.computeVertexNormals();
+                        mesh.geometry.computeBoundingSphere();
+                    });
+                    for (const [part, [i, f]] of Object.entries(tailAt)) {
+                        const [x, z] = rollPoint(i, end - u * 2 * Math.PI * peel * (1 - f), u, 1);
+                        tail[part].set(x, rollY + height / 2 + margin + 0.6, z);
+                    }
+                }
+
+                // Cutaway: two clipping planes remove the quarter where x > 0 and z > 0. Unrolled: one plane cuts the
+                // shell in half (z > 0 removed), so the peeled layers leave through the open side instead of the can wall.
+                // Planes are in world space, so they follow the model's rotation every frame
+                const base = [new THREE.Plane(V(-1, 0, 0), 0), new THREE.Plane(V(0, 0, -1), 0)];
+                const planes = base.map(p => p.clone());
+                const half = [base[1].clone()];
+                const rolled = new Set(ribbons.map(m => m.material));
+                const clipped = [...new Set([...pick, electrolyte].map(m => m.material))].filter(m => !rolled.has(m));
+                clipped.forEach(m => { m.clipIntersection = true; });
+
+                const views = {
+                    whole: { yaw: -0.5, pitch: 0.3, w: 30, h: 78, x: 0, z: 0 },
+                    cutaway: { yaw: -Math.PI / 4 + 0.1, pitch: 0.38, w: 30, h: 78, x: 0, z: 0 },
+                    unrolled: { yaw: -0.2, pitch: 0.5, w: 100, h: 88, x: -32, z: -8 }
+                };
+                const anchors = {};
+                const buttons = s.fig.querySelectorAll("[data-mode]");
+                let mode;
+                let u = 0;
+                function setMode(next, instant) {
+                    mode = next;
+                    buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === next)));
+                    clipped.forEach(m => {
+                        m.clippingPlanes = next === "cutaway" ? planes : next === "unrolled" && shell.has(m) ? half : [];
+                        m.needsUpdate = true;
+                    });
+                    ribbons.forEach(r => {
+                        r.geometry.setIndex(next === "cutaway" ? indexes.cutaway : indexes.whole);
+                        r.geometry.computeVertexNormals();
+                    });
+                    electrolyte.visible = next === "cutaway";
+                    // The closed cell hides everything inside it, so that isn't drawn
+                    inner.forEach(m => { m.visible = next !== "whole"; });
+                    for (const p of parts) anchors[p.id] = { whole, cutaway: cut, unrolled: tail }[next][p.id] || null;
+                    s.view(views[next], instant);
+                }
+                buttons.forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
+                layout(0);
+                setMode("cutaway", true);
+
+                return {
+                    pick,
+                    anchors,
+                    beforeRender() {
+                        planes.forEach((p, i) => p.copy(base[i]).applyMatrix4(s.model.matrixWorld));
+                        half[0].copy(base[1]).applyMatrix4(s.model.matrixWorld);
+                    },
+                    // Unrolling peels the outer turns over 0.9 s
+                    tick(dt) {
+                        const goal = mode === "unrolled" ? 1 : 0;
+                        if (u === goal) return false;
+                        u = reduceMotion.matches ? goal : Math.min(1, Math.max(0, u + Math.sign(goal - u) * dt / 0.9));
+                        const k = ease(u);
+                        layout(k);
+                        return u !== goal;
+                    }
+                };
+            }
+        });
+    },
+
+    // The electrodes at the scale of atoms (units are ångströms): graphite sheets and a layered oxide, with Li⁺ ions
+    // crossing the electrolyte while electrons take the wire
+    ions() {
+        const COLORS = {
+            carbon: "#202124", oxygen: "#B85A50", metal: "#6E7480", copper: "#C27A4A", aluminum: "#C9CCD0",
+            electron: "#F2B807", separator: "#E6E3DA", lithium: "#9089C2",
+            lif: "#E2E5E9", li2o: "#BDB5A6", li2co3: "#EFE4C8", organic: "#B08550", polymer: "#7A5632",
+            solvent: "#8C9096", phosphorus: "#D98A2B", fluorine: "#8DBF63"
+        };
+        const parts = [
+            { id: "anode", name: "Anode · graphite", text: "Graphite is stacked sheets of carbon hexagons on copper foil, 3.35 Å apart, with their edges facing the separator: lithium enters and leaves only at those edges. It sits between the sheets, at most one atom per six carbons (LiC₆), and fills them in stages: every other gap first (stage 2, LiC₁₂), then the rest (stage 1). When discharging, each lithium loses an electron (oxidation) and leaves as a Li⁺ cation." },
+            { id: "sei", name: "SEI layer", text: "The solid electrolyte interphase is a protective film between the anode and the electrolyte, formed during the first charge. It is only nanometers thick and built from grains that fit together: inorganic ones (LiF, Li₂O, Li₂CO₃) packed against the graphite, under a coarser, uneven layer of organic compounds and polymers. It insulates electrons but lets lithium ions through." },
+            { id: "separator", name: "Separator", text: "A microporous polymer membrane (polyethylene or polypropylene) that keeps electrons from passing from one electrode to the other. The electrolyte fills its pores, so lithium ions can cross; electrons have to take the external circuit." },
+            { id: "electrolyte", name: "Electrolyte", text: "A lithium salt, LiPF₆, dissolved in organic carbonates such as ethylene carbonate (EC) and dimethyl carbonate, held within the separator's pores and soaked into the electrodes. Each Li⁺ travels in a shell of about four solvent molecules, their oxygen turned toward it, and sheds the shell at the SEI or the cathode surface before it enters the electrode. The PF₆⁻ anions balance the dissolved Li⁺. The electrolyte conducts lithium ions but insulates against electrons." },
+            { id: "cathode", name: "Cathode · layered oxide", text: "A layered metal oxide such as LCO or NMC on aluminum foil: each slab is a sheet of transition metal atoms between two sheets of oxygen. When discharging, Li⁺ ions move into the layers between slabs as the metal gains an electron (reduction)." },
+            { id: "circuit", name: "External circuit", text: "Electrons can't cross the separator, so they flow through the wire: from the anode through the device when discharging, and pushed back by the charger when charging." }
+        ];
+        const legend = [["Li (in an electrode)", COLORS.lithium], ["Li⁺ ion", "var(--accent)"], ["Electron", COLORS.electron], ["Carbon", COLORS.carbon], ["Oxygen", COLORS.oxygen],
+            ["Metal (Co, Ni, Mn)", COLORS.metal], ["LiF", COLORS.lif], ["Li₂O", COLORS.li2o], ["Li₂CO₃", COLORS.li2co3], ["SEI organics", COLORS.organic], ["Separator (polymer)", COLORS.separator],
+            ["Solvent (EC)", COLORS.solvent], ["PF₆⁻: phosphorus", COLORS.phosphorus], ["PF₆⁻: fluorine", COLORS.fluorine]];
+
+        return sceneFigure({
+            label: "Rotatable 3D model at the scale of atoms: lithium ions move between graphite sheets and a layered metal oxide through the electrolyte and separator, carried in a shell of solvent molecules, while electrons flow through an external circuit",
+            parts,
+            tools: `<button type="button" class="bare mono chip" data-dir="1" aria-pressed="true">Discharge</button>
+                <button type="button" class="bare mono chip" data-dir="-1" aria-pressed="false">Charge</button>`,
+            extra: `
+                <dl class="cells scene-readout">
+                    <div class="stat"><dt class="mono-data muted">State of charge</dt><dd class="mono-data" data-out="soc"></dd></div>
+                    <div class="stat"><dt class="mono-data muted">Anode</dt><dd class="mono-data" data-out="anode"></dd></div>
+                    <div class="stat"><dt class="mono-data muted">Cathode</dt><dd class="mono-data" data-out="cathode"></dd></div>
+                </dl>
+                <ul class="mono-data muted scene-legend">${legend.map(([name, color]) =>
+                    `<li><i class="scene-dot" style="--dot: ${color}"></i>${name}</li>`).join("")}</ul>`,
+            hint: "Press Discharge or Charge: each lithium leaving an electrode gives up its electron, shrinking into a Li⁺ ion that crosses the electrolyte in a shell of solvent, while the electron takes the wire. Hover or tap a part to read what it does.",
+            caption: "Inside the cell at the scale of atoms; the separator and the SEI are drawn far thinner than they really are, and the separator's pores far smaller · drag to rotate",
+            setup(THREE, s) {
+                const out = name => s.fig.querySelector(`[data-out="${name}"]`);
+                const V = (x, y, z) => new THREE.Vector3(x, y, z);
+                const pick = [];
+                const box = (part, material, [x0, x1], [y0, y1], [z0, z1] = [-6.2, 6.2]) => {
+                    const mesh = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), material);
+                    mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+                    mesh.userData.part = part;
+                    s.model.add(mesh);
+                    return mesh;
+                };
+                // The atoms are too small to point at, so invisible boxes give each region its hover target
+                const hit = (part, xs, ys, zs) => pick.push(box(part, new THREE.MeshBasicMaterial({ visible: false }), xs, ys, zs));
+                // Atoms are instanced icospheres subdivided three times, smooth shaded; each call returns its material so
+                // the bonds can share it
+                const atoms = (part, color, r, points, params = { roughness: 0.5 }) => {
+                    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(r, 3), s.material(part, { color, ...params }), points.length);
+                    const m4 = new THREE.Matrix4();
+                    points.forEach((p, k) => mesh.setMatrixAt(k, m4.makeTranslation(p.x, p.y, p.z)));
+                    s.model.add(mesh);
+                    return mesh.material;
+                };
+                // Bonds are instanced cylinders, one per [a, b] pair, so they keep their width at any resolution
+                const up = V(0, 1, 0);
+                const bondAt = (a, b, m4) => {
+                    const d = b.clone().sub(a);
+                    const len = d.length();
+                    return m4.compose(a.clone().add(b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(up, d.divideScalar(len)), V(1, len, 1));
+                };
+                const bonds = (pairs, r, material) => {
+                    const mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(r, r, 1, 8, 1, true), material, pairs.length);
+                    const m4 = new THREE.Matrix4();
+                    pairs.forEach(([a, b], k) => mesh.setMatrixAt(k, bondAt(a, b, m4)));
+                    s.model.add(mesh);
+                };
+                const within = (p, [x0, x1], [z0, z1], pad = 0) => p.x >= x0 + pad && p.x <= x1 - pad && p.z >= z0 + pad && p.z <= z1 - pad;
+                const key = p => `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)}`;
+
+                // Anode: six AB-stacked graphene sheets (C–C 1.42 Å, 3.35 Å apart). Hexagon centers form a triangular
+                // lattice; in LiC₆ lithium takes one center in three, between the sheets
+                const C = 1.42;
+                const GX = [-20.5, -6.4];
+                const GZ = [-5.6, 5.6];
+                const sheetY = [0, 1, 2, 3, 4, 5].map(k => -8.4 + k * 3.35);
+                const carbon = new Map();
+                const cc = new Map();
+                const anodeSites = [];
+                sheetY.forEach((y, k) => {
+                    const dz = (k % 2) * C;
+                    for (let i = -9; i <= 9; i++) {
+                        for (let j = -4; j <= 4; j++) {
+                            const c = V(-13.25 + (i + j / 2) * Math.sqrt(3) * C, y, j * 1.5 * C + dz);
+                            const ring = [0, 1, 2, 3, 4, 5].map(m => V(c.x + C * Math.cos(Math.PI / 2 + m * Math.PI / 3), y, c.z + C * Math.sin(Math.PI / 2 + m * Math.PI / 3)));
+                            ring.forEach((p, m) => {
+                                const q = ring[(m + 1) % 6];
+                                if (!within(p, GX, GZ) || !within(q, GX, GZ)) return;
+                                carbon.set(key(p), p);
+                                carbon.set(key(q), q);
+                                cc.set([key(p), key(q)].sort().join("|"), [p, q]);
+                            });
+                            if (k < 5 && ((i - j) % 3 + 3) % 3 === 0 && within(c, GX, GZ, 0.8)) anodeSites.push({ pos: V(c.x, y + 3.35 / 2, c.z), gallery: k });
+                        }
+                    }
+                });
+                // Graphite is a black solid with a soft sheen: the carbon atoms and their bonds are near-black, mostly rough
+                bonds([...cc.values()], 0.08, atoms("anode", COLORS.carbon, 0.28, [...carbon.values()], { roughness: 0.62, metalness: 0 }));
+                // The copper foil, 2.5 Å thick, its inner face just behind the last carbon
+                box("anode", s.material("anode", { color: COLORS.copper, roughness: 0.35, metalness: 0.35 }), [-23.2, -20.7], [-10, 10]);
+                hit("anode", [-23.2, -6.5], [-10, 10]);
+
+                // SEI, as in the multilayer model: a film in three layers of grains. LiF and Li₂O sit against the
+                // graphite, Li₂CO₃ over them, and larger organic grains (lithium alkyl carbonates and polymers) on the
+                // outside in a porous layer whose thickness varies. Each layer is a mosaic of columnar grains: the face of
+                // the graphite is split into Voronoi cells (every point goes to its nearest seed), and each cell is
+                // extruded outward (+x) into a polygonal column. A real film is 10–50 nm thick with grains a few nm
+                // across, far beyond this ångström-scale view, so it keeps the grains' real shape instead: thin layers
+                // (about 5 Å of film) of grains much wider than they are thick, 5–8 Å across, well over an LiF unit cell
+                // (4 Å). Grains are separated by wide gaps where electrolyte gets in, and the outer layers leave out some
+                // grains as pores
+                const rand = seeded(7);
+                const m4 = new THREE.Matrix4();
+                const q = new THREE.Quaternion();
+                const SEI_Y = [-9.6, 9.6];
+                const SEI_Z = [-5.9, 5.9];
+                // Keeps the part of a convex (y, z) polygon where p · n ≤ d (Sutherland–Hodgman against one line)
+                const clip = (poly, [ny, nz], d) => poly.flatMap((a, k) => {
+                    const b = poly[(k + 1) % poly.length];
+                    const [da, db] = [a[0] * ny + a[1] * nz - d, b[0] * ny + b[1] * nz - d];
+                    const out = da <= 0 ? [a] : [];
+                    if ((da <= 0) !== (db <= 0)) out.push([a[0] + (b[0] - a[0]) * da / (da - db), a[1] + (b[1] - a[1]) * da / (da - db)]);
+                    return out;
+                });
+                // Seeds on a jittered staggered grid, so the cells come out roughly even in size; each cell is the
+                // rectangle cut by the bisector with every nearby seed, then shrunk toward its centroid for the seam
+                const mosaic = (gap, seam) => {
+                    const seeds = [];
+                    for (let row = 0, y = SEI_Y[0] + gap / 2; y < SEI_Y[1]; row++, y += gap * 0.87) {
+                        for (let z = SEI_Z[0] + (row % 2 ? gap : gap / 2); z < SEI_Z[1] + gap / 2; z += gap) {
+                            seeds.push([Math.min(SEI_Y[1], y + (rand() - 0.5) * gap * 0.6), Math.min(SEI_Z[1], z + (rand() - 0.5) * gap * 0.6)]);
+                        }
+                    }
+                    return seeds.map(c => {
+                        let poly = [[SEI_Y[0], SEI_Z[0]], [SEI_Y[1], SEI_Z[0]], [SEI_Y[1], SEI_Z[1]], [SEI_Y[0], SEI_Z[1]]];
+                        for (const o of seeds) {
+                            if (o === c || Math.hypot(o[0] - c[0], o[1] - c[1]) > gap * 3) continue;
+                            poly = clip(poly, [o[0] - c[0], o[1] - c[1]], (o[0] ** 2 + o[1] ** 2 - c[0] ** 2 - c[1] ** 2) / 2);
+                        }
+                        if (poly.length < 3) return null;
+                        const [my, mz] = poly.reduce(([y, z], p) => [y + p[0] / poly.length, z + p[1] / poly.length], [0, 0]);
+                        poly = poly.map(([y, z]) => {
+                            const d = Math.hypot(y - my, z - mz);
+                            const k = Math.max(0, d - seam) / d;
+                            return [my + (y - my) * k, mz + (z - mz) * k];
+                        });
+                        return { seed: c, poly };
+                    }).filter(Boolean);
+                };
+                // One column: caps fanned from the first corner, a quad per side, wound so the faces point outward
+                const column = (out, poly, x0, x1) => {
+                    const P = (x, [y, z]) => out.push(x, y, z);
+                    for (let k = 1; k < poly.length - 1; k++) {
+                        [poly[0], poly[k], poly[k + 1]].forEach(p => P(x1, p));
+                        [poly[0], poly[k + 1], poly[k]].forEach(p => P(x0, p));
+                    }
+                    poly.forEach((a, k) => {
+                        const b = poly[(k + 1) % poly.length];
+                        [[x0, a], [x0, b], [x1, b], [x0, a], [x1, b], [x1, a]].forEach(([x, p]) => P(x, p));
+                    });
+                };
+                const thickHere = (y, z) => 0.5 + 0.5 * Math.sin(y * 0.55 + 1.3) * Math.cos(z * 0.8);
+                const species = {
+                    lif: { color: COLORS.lif, roughness: 0.5 }, li2o: { color: COLORS.li2o, roughness: 0.55 },
+                    li2co3: { color: COLORS.li2co3, roughness: 0.6 }, organic: { color: COLORS.organic, roughness: 0.8 },
+                    polymer: { color: COLORS.polymer, roughness: 0.85 }
+                };
+                Object.values(species).forEach(sp => { sp.out = []; });
+                // [grain spacing, half the gap between grains, share left out as pores, thickness at (y, z), species];
+                // each layer's columns stand on the column of the layer below whose seed is nearest
+                const layersSEI = [
+                    [5, 0.35, 0, () => 1.5 + rand() * 0.4, () => (rand() < 0.58 ? "lif" : "li2o")],
+                    [6.5, 0.45, 0.08, () => 1.3 + rand() * 0.4, () => "li2co3"],
+                    [8, 0.55, 0.22, (y, z) => 0.9 + 1.6 * thickHere(y, z) + rand() * 0.3, () => (rand() < 0.78 ? "organic" : "polymer")]
+                ];
+                const SEI_MAX = -0.3;
+                let below = [{ seed: [0, 0], top: -6.4 }];
+                let seiEnd = -6.4;
+                for (const [gap, seam, pores, thick, pickSpecies] of layersSEI) {
+                    below = mosaic(gap, seam).map(({ seed: [y, z], poly }) => {
+                        const under = below.reduce((n, c) => (Math.hypot(c.seed[0] - y, c.seed[1] - z) < Math.hypot(n.seed[0] - y, n.seed[1] - z) ? c : n));
+                        const x0 = under.top;
+                        const x1 = Math.min(SEI_MAX, x0 + thick(y, z));
+                        if (x1 - x0 < 0.5 || rand() < pores) return { seed: [y, z], top: x0 };
+                        column(species[pickSpecies()].out, poly, x0, x1);
+                        seiEnd = Math.max(seiEnd, x1);
+                        return { seed: [y, z], top: x1 };
+                    });
+                }
+                for (const sp of Object.values(species)) {
+                    const geo = new THREE.BufferGeometry();
+                    geo.setAttribute("position", new THREE.Float32BufferAttribute(sp.out, 3));
+                    geo.computeVertexNormals();
+                    s.model.add(new THREE.Mesh(geo, s.material("sei", { color: sp.color, roughness: sp.roughness, flatShading: true })));
+                }
+                // The separator starts where the SEI ends. The cathode side is set CAT Å further out than the anode side
+                // is from the origin, to leave room for the SEI and for electrolyte films wide enough to hold its molecules
+                const CAT = 8;
+                const SX = [seiEnd + 0.15, 6.8 + CAT];
+                hit("sei", [-6.5, SX[0]], [-9.6, 9.6], [-5.9, 5.9]);
+
+                // Cathode: four O–M–O slabs of a LiCoO₂-type oxide (metal spacing 2.82 Å, slab repeat 4.7 Å). Metal, lower
+                // and upper oxygen sit on the three stacking positions of a triangular lattice; lithium takes the
+                // octahedral sites in the layers between slabs
+                const a = 2.82;
+                const CX = [7 + CAT, 21 + CAT];
+                const CZ = [-5.6, 5.6];
+                const tri = (y, [ox, oz], pad = 0) => {
+                    const pts = [];
+                    for (let i = -8; i <= 8; i++) {
+                        for (let j = -4; j <= 4; j++) {
+                            const p = V(14 + CAT + (i + j / 2) * a + ox, y, j * a * Math.sqrt(3) / 2 + oz);
+                            if (within(p, CX, CZ, pad)) pts.push(p);
+                        }
+                    }
+                    return pts;
+                };
+                const [A, B, Cpos] = [[0, 0], [a / 2, a / (2 * Math.sqrt(3))], [a, a / Math.sqrt(3)]];
+                const slabY = [-7.05, -2.35, 2.35, 7.05];
+                const metals = slabY.flatMap(y => tri(y, A));
+                const oxygens = slabY.flatMap(y => [...tri(y - 1, B), ...tri(y + 1, Cpos)]);
+                const metalMat = atoms("cathode", COLORS.metal, 0.42, metals);
+                atoms("cathode", COLORS.oxygen, 0.5, oxygens);
+                bonds(metals.flatMap(m => oxygens.filter(o => o.distanceTo(m) < 2.1).map(o => [m, o])), 0.07, metalMat);
+                const cathodeSites = [-4.7, 0, 4.7].flatMap(y => tri(y, A, 0.6));
+                // The aluminum foil, 2.5 Å thick like the copper one
+                box("cathode", s.material("cathode", { color: COLORS.aluminum, roughness: 0.35, metalness: 0.35 }), [21.2 + CAT, 23.7 + CAT], [-10, 10]);
+                hit("cathode", [7 + CAT, 23.7 + CAT], [-10, 10]);
+
+                // Separator: a polymer membrane between the electrodes, a slab with pores running through it, wider than
+                // the electrodes as in a real cell. The electrolyte (a tinted liquid) fills the pores and the films on
+                // either side of the membrane, so it is held within the separator, not in an open gap. The membrane is a
+                // shape with round holes, extruded across its thickness; ions cross through the pores. It is drawn
+                // translucent so the ions can be followed through it
+                const SY = [-11.5, 11.5];
+                const SZ = [-7.6, 7.6];
+                const MX = [SX[0] + 4, SX[1] - 4];
+                const pores = [];
+                for (let tries = 0; tries < 600 && pores.length < 6; tries++) {
+                    const r = 2.9 + rand() * 0.8;
+                    const [y, z] = [(rand() * 2 - 1) * (SY[1] - r - 0.4), (rand() * 2 - 1) * (SZ[1] - r - 0.4)];
+                    if (pores.every(o => Math.hypot(o.y - y, o.z - z) > o.r + r + 0.6)) pores.push({ y, z, r });
+                }
+                // Shape coordinates are (−z, y); turning the extrusion a quarter turn about y lays it along +x
+                const face = new THREE.Shape();
+                face.moveTo(-SZ[1] + 0.15, SY[0] + 0.15);
+                face.lineTo(-SZ[0] - 0.15, SY[0] + 0.15);
+                face.lineTo(-SZ[0] - 0.15, SY[1] - 0.15);
+                face.lineTo(-SZ[1] + 0.15, SY[1] - 0.15);
+                face.closePath();
+                for (const { y, z, r } of pores) face.holes.push(new THREE.Path().absarc(-z, y, r, 0, Math.PI * 2, true));
+                const membrane = new THREE.Mesh(new THREE.ExtrudeGeometry(face, { depth: MX[1] - MX[0], bevelEnabled: false, curveSegments: 48 }),
+                    s.material("separator", { color: COLORS.separator, roughness: 0.95, transparent: true, opacity: 0.62, depthWrite: false }));
+                membrane.rotation.y = Math.PI / 2;
+                membrane.position.x = MX[0];
+                membrane.userData.part = "separator";
+                s.model.add(membrane);
+                pick.push(membrane);
+                const liquid = box("electrolyte", s.material("electrolyte", {
+                    color: s.accent.clone().lerp(new THREE.Color(1, 1, 1), 0.5), transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide
+                }), SX, SY, SZ);
+                liquid.userData.fallback = true;
+                pick.push(liquid);
+                const outline = new THREE.LineSegments(new THREE.EdgesGeometry(liquid.geometry), new THREE.LineBasicMaterial({ color: "#9A9A94" }));
+                outline.position.copy(liquid.position);
+                s.model.add(outline);
+
+                // Electrolyte species. Each molecule is built once as one mesh of spheres and bonds with vertex colors,
+                // then instanced. EC (ethylene carbonate, hydrogens left out) is a five-membered O–C(=O)–O–C–C ring with
+                // its carbonyl oxygen on the +x axis; PF₆⁻ is an octahedron, P–F 1.58 Å
+                const molecule = (spheres, links) => {
+                    const pos = [];
+                    const nor = [];
+                    const col = [];
+                    const put = (geo, m4, color) => {
+                        const g = geo.index ? geo.toNonIndexed() : geo;
+                        g.applyMatrix4(m4);
+                        const c = new THREE.Color(color);
+                        pos.push(...g.attributes.position.array);
+                        nor.push(...g.attributes.normal.array);
+                        for (let k = 0; k < g.attributes.position.count; k++) col.push(c.r, c.g, c.b);
+                        g.dispose();
+                        geo.dispose();
+                    };
+                    for (const [p, r, color] of spheres) put(new THREE.IcosahedronGeometry(r, 2), new THREE.Matrix4().makeTranslation(p.x, p.y, p.z), color);
+                    for (const [p, q2, color] of links) put(new THREE.CylinderGeometry(0.07, 0.07, 1, 8, 1, true), bondAt(p, q2, new THREE.Matrix4()), color);
+                    const geo = new THREE.BufferGeometry();
+                    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+                    geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+                    geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+                    return geo;
+                };
+                const RING = 1.42 / (2 * Math.sin(Math.PI / 5));
+                const ring = [0, 1, 2, 3, 4].map(k => V(RING * Math.cos(k * 2 * Math.PI / 5), RING * Math.sin(k * 2 * Math.PI / 5), 0));
+                const carbonyl = V(RING + 1.2, 0, 0);
+                const ecGeo = molecule(
+                    [...ring.map((p, k) => [p, 0.3, k === 1 || k === 4 ? COLORS.oxygen : COLORS.solvent]), [carbonyl, 0.3, COLORS.oxygen]],
+                    [...ring.map((p, k) => [p, ring[(k + 1) % 5], COLORS.solvent]), [ring[0], carbonyl, COLORS.solvent]]);
+                const axes = [V(1, 0, 0), V(-1, 0, 0), V(0, 1, 0), V(0, -1, 0), V(0, 0, 1), V(0, 0, -1)].map(d => d.multiplyScalar(1.58));
+                const pf6Geo = molecule([[V(), 0.45, COLORS.phosphorus], ...axes.map(f => [f, 0.38, COLORS.fluorine])],
+                    axes.map(f => [V(), f, COLORS.phosphorus]));
+                const speciesMat = s.material("electrolyte", { vertexColors: true, roughness: 0.6 });
+
+                // A Li⁺ in solution is held by four EC molecules at the corners of a tetrahedron, each carbonyl oxygen
+                // about 2 Å from the ion. Each molecule has its own twist about its Li–O axis, a small tilt off it and a
+                // slightly different reach (twist holds the four), so the shells differ. scale grows the shell from the
+                // ion (0 to 1) as it forms or is shed. Returns the molecule's position and orientation
+                const tetra = [V(1, 1, 1), V(1, -1, -1), V(-1, 1, -1), V(-1, -1, 1)].map(d => d.normalize());
+                const xAxis = V(1, 0, 0);
+                const shellTwist = r => tetra.map(() => ({
+                    q: new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 6.3, (r() - 0.5) * 0.5, (r() - 0.5) * 0.5)),
+                    reach: 1.9 + r() * 0.25
+                }));
+                const shellAt = (center, turn, twist, k, scale) => {
+                    const d = tetra[k].clone().applyQuaternion(turn);
+                    const at = center.clone().addScaledVector(d, (twist[k].reach + RING + 1.2) * scale);
+                    return [at, new THREE.Quaternion().setFromUnitVectors(xAxis, d.negate()).multiply(twist[k].q)];
+                };
+                // A uniformly random orientation (Shoemake's method)
+                const randomTurn = r => {
+                    const [u1, u2, u3] = [r(), r() * 2 * Math.PI, r() * 2 * Math.PI];
+                    const [a, b] = [Math.sqrt(1 - u1), Math.sqrt(u1)];
+                    return new THREE.Quaternion(a * Math.sin(u2), a * Math.cos(u2), b * Math.sin(u3), b * Math.cos(u3));
+                };
+
+                // Salt: the pores farthest from the middle (up to two, always leaving two open) each hold a dissolved Li⁺ in
+                // its shell, a little off the pore's axis, with a PF₆⁻ near the pore's mouth; the ions crossing over use the
+                // other pores. More PF₆⁻ and free EC sit in the films on either side of the membrane: each takes a random
+                // orientation, kept only if the molecule then fits across its film, at a random depth within it
+                const open = [...pores].sort((m, n) => Math.hypot(m.y, m.z) - Math.hypot(n.y, n.z));
+                const salt = open.splice(Math.max(2, open.length - 2));
+                const films = [(SX[0] + MX[0]) / 2, (MX[1] + SX[1]) / 2];
+                const filmSpan = [[SX[0] + 0.1, MX[0] - 0.1], [MX[1] + 0.1, SX[1] - 0.1]];
+                const jitter = amp => (rand() * 2 - 1) * amp;
+                // Molecules that stay put, as { pos, quat }; they jiggle in place while the animation runs
+                const solvent = [];
+                const anions = [];
+                salt.forEach((pore, k) => {
+                    const li = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 3), new THREE.MeshStandardMaterial({ color: s.accent, roughness: 0.35, emissive: s.accent, emissiveIntensity: 0.3 }));
+                    li.position.set((MX[0] + MX[1]) / 2 + jitter(0.6), pore.y + jitter(0.3), pore.z + jitter(0.3));
+                    li.scale.setScalar(0.4);
+                    s.model.add(li);
+                    const [turn, twist] = [randomTurn(rand), shellTwist(rand)];
+                    for (let t = 0; t < 4; t++) {
+                        const [pos, quat] = shellAt(li.position, turn, twist, t, 1);
+                        solvent.push({ pos, quat });
+                    }
+                    const a = rand() * 2 * Math.PI;
+                    const off = 0.6 + rand() * 1.4;
+                    anions.push({ pos: V(films[k % 2] + jitter(0.1), pore.y + off * Math.cos(a), pore.z + off * Math.sin(a)), quat: randomTurn(rand) });
+                });
+                // Fills a film with up to count molecules (atom centers, atom radius), spaced at least gap apart and clear
+                // of the salt pores and of the molecules already placed; returns them as { pos, quat }
+                const placed = [];
+                const scatter = (centers, r, count, gap) => {
+                    const out = [];
+                    for (let tries = 0; tries < 800 && out.length < count; tries++) {
+                        const film = out.length % 2;
+                        const quat = randomTurn(rand);
+                        const xs = centers.map(p => p.clone().applyQuaternion(quat).x);
+                        // r plus 0.25 Å of room for the jiggle
+                        const [lo, hi] = [filmSpan[film][0] - Math.min(...xs) + r + 0.25, filmSpan[film][1] - Math.max(...xs) - r - 0.25];
+                        if (lo > hi) continue;
+                        const pos = V(lo + rand() * (hi - lo), (rand() * 2 - 1) * (SY[1] - 2.5), (rand() * 2 - 1) * (SZ[1] - 2.5));
+                        if (placed.some(o => o.distanceTo(pos) < gap) || salt.some(o => Math.hypot(o.y - pos.y, o.z - pos.z) < 6)) continue;
+                        placed.push(pos);
+                        out.push({ pos, quat });
+                    }
+                    return out;
+                };
+                placed.push(...anions.map(a => a.pos));
+                anions.push(...scatter([V(), ...axes], 0.38, Math.max(0, 4 - anions.length), 4.6));
+                solvent.push(...scatter([...ring, carbonyl], 0.3, 14, 4.4));
+                // Each fixed molecule gets its own axis, rate and phase for the jiggle
+                for (const m of [...solvent, ...anions]) {
+                    m.axis = V(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize();
+                    m.rate = 2.2 + rand() * 1.8;
+                    m.phase = rand() * 2 * Math.PI;
+                }
+                const pf6 = new THREE.InstancedMesh(pf6Geo, speciesMat, anions.length);
+                pf6.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+                s.model.add(pf6);
+                // One instanced mesh holds every EC: the fixed ones first, then the shells of ions in transit, which
+                // tick() rewrites each frame
+                const STATIC_EC = solvent.length;
+                const ec = new THREE.InstancedMesh(ecGeo, speciesMat, STATIC_EC + 24 * 4);
+                const ONE = V(1, 1, 1);
+                const wobble = new THREE.Quaternion();
+                const nudged = new THREE.Vector3();
+                const jiggle = time => {
+                    for (const [mesh, list] of [[ec, solvent], [pf6, anions]]) {
+                        list.forEach((m, k) => {
+                            const w = time * m.rate + m.phase;
+                            wobble.setFromAxisAngle(m.axis, 0.09 * Math.sin(w));
+                            nudged.copy(m.pos).addScaledVector(m.axis, 0.06 * Math.sin(w * 1.37 + 1.1));
+                            mesh.setMatrixAt(k, m4.compose(nudged, wobble.multiply(m.quat), ONE));
+                        });
+                        mesh.instanceMatrix.needsUpdate = true;
+                    }
+                };
+                jiggle(0);
+                ec.count = STATIC_EC;
+                ec.frustumCulled = false;
+                ec.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+                s.model.add(ec);
+
+                // External circuit: a wire over the top from foil to foil, with the device or charger in the middle. It
+                // leaves each foil from the middle of its top edge, set 0.3 Å into the foil so the two meet, and its
+                // corners are rounded: bend() runs straight lines between the points and turns each corner on a curve
+                // that starts up to r before it. The electrons follow the same curves
+                const bend = (points, r) => {
+                    const curves = [];
+                    let from = points[0];
+                    for (let k = 1; k < points.length - 1; k++) {
+                        const [a, p, b] = [points[k - 1], points[k], points[k + 1]];
+                        const d = Math.min(r, p.distanceTo(a) / 2, p.distanceTo(b) / 2);
+                        const enter = p.clone().addScaledVector(a.clone().sub(p).normalize(), d);
+                        const leave = p.clone().addScaledVector(b.clone().sub(p).normalize(), d);
+                        curves.push(new THREE.LineCurve3(from, enter), new THREE.QuadraticBezierCurve3(enter, p, leave));
+                        from = leave;
+                    }
+                    curves.push(new THREE.LineCurve3(from, points.at(-1)));
+                    return curves;
+                };
+                const foilMid = [-21.95, 22.45 + CAT];
+                const wireRun = (x0, x1) => bend([V(x0, 9.7, 0), V(x0, 15.5, 0), V(x1, 15.5, 0), V(x1, 9.7, 0)], 2.8);
+                const wire = new THREE.CurvePath();
+                wireRun(...foilMid).forEach(c => wire.add(c));
+                pick.push(box("circuit", s.material("circuit", { color: "#2A2B2E", roughness: 1, metalness: 0 }), [CAT / 2 - 3, CAT / 2 + 3], [14.1, 16.9], [-1.4, 1.4]));
+                const tube = new THREE.Mesh(new THREE.TubeGeometry(wire, 320, 0.22, 8, false), s.material("circuit", { color: "#5E5F63", roughness: 0.5, metalness: 0.2 }));
+                tube.userData.part = "circuit";
+                s.model.add(tube);
+                pick.push(tube);
+
+                // Lithium has two looks. Inside an electrode it is drawn as an atom with its electron (lilac, radius 0.8);
+                // leaving its host it gives the electron up and becomes a Li⁺ ion (blue, radius 0.4), half the size, as
+                // real lithium shrinks from 1.52 Å to 0.76 Å. Entering the other electrode it takes an electron back
+                const NEUTRAL_R = 0.8;
+                const ION_R = 0.4;
+                const eGeo = new THREE.IcosahedronGeometry(0.36, 3);
+                const eMat = new THREE.MeshStandardMaterial({ color: COLORS.electron, emissive: COLORS.electron, emissiveIntensity: 0.3, roughness: 0.4 });
+
+                // Graphite takes lithium in stages: every other gallery fills first (stage 2, LiC₁₂), then the ones
+                // between (stage 1, LiC₆); it empties in the reverse order. rank is a gallery's place in that order
+                const rank = { 0: 0, 2: 1, 4: 2, 1: 3, 3: 4 };
+                const stage = (list, last) => {
+                    const r = list.reduce((n, site) => (last ? Math.max : Math.min)(n, rank[site.gallery]), last ? -1 : 9);
+                    return list.filter(site => rank[site.gallery] === r);
+                };
+
+                // 24 lithium start at about 70% charge: 17 in the anode, placed in staging order
+                const sites = { anode: anodeSites.map(site => ({ ...site, ion: null })), cathode: cathodeSites.map(pos => ({ pos, ion: null })) };
+                const TOTAL = 24;
+                const shuffle = list => list.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(([, v]) => v);
+                const staged = shuffle(sites.anode).sort((m, n) => rank[m.gallery] - rank[n.gallery]);
+                const liGeo = new THREE.IcosahedronGeometry(1, 3);
+                const atomMat = new THREE.MeshStandardMaterial({ color: COLORS.lithium, roughness: 0.5 });
+                const ionMat = new THREE.MeshStandardMaterial({ color: s.accent, roughness: 0.35, emissive: s.accent, emissiveIntensity: 0.3 });
+                const ions = [...staged.slice(0, 17), ...shuffle(sites.cathode).slice(0, TOTAL - 17)].map(site => {
+                    const ion = { mesh: new THREE.Mesh(liGeo, atomMat), path: null, electron: null, turn: randomTurn(Math.random), twist: shellTwist(Math.random) };
+                    ion.mesh.position.copy(site.pos);
+                    ion.mesh.scale.setScalar(NEUTRAL_R);
+                    s.model.add(ion.mesh);
+                    site.ion = ion;
+                    return ion;
+                });
+
+                // One lithium leaves its host near the separator along its layer. At the host's edge it ionizes; the Li⁺
+                // crosses the SEI (anode side) and the electrolyte in the separator, and slides into a free site in the
+                // other electrode, where it takes an electron back. Its electron goes the long way: back through the
+                // electrode to the foil, round the wire, down the other foil, and meets the ion as it arrives
+                const hostEdge = v => V(v.x < 0 ? -6.1 : 6.7 + CAT, v.y, v.z);
+                // In each foil the electron runs from the electrode's face to the foot of the wire
+                const foil = [[-20.55, foilMid[0]], [21.05 + CAT, foilMid[1]]];
+                const electronPath = (p, q) => {
+                    const [[face0, wire0], [face1, wire1]] = p.x < 0 ? foil : [foil[1], foil[0]];
+                    const path = new THREE.CurvePath();
+                    const line = (...pts) => pts.slice(1).forEach((v, k) => path.add(new THREE.LineCurve3(pts[k], v)));
+                    line(hostEdge(p), V(face0, p.y, p.z), V(wire0, 9.7, 0));
+                    wireRun(wire0, wire1).forEach(c => path.add(c));
+                    line(V(wire1, 9.7, 0), V(face1, q.y, q.z), hostEdge(q));
+                    return path;
+                };
+                const nearest = list => list.sort((p, q) => Math.abs(p.pos.x) - Math.abs(q.pos.x));
+                const any = (list, k) => list[Math.floor(Math.random() * Math.min(k, list.length))];
+                let dir = 1;
+                let clock = 0;
+                const tumble = new THREE.Quaternion();
+                function launch() {
+                    const [src, dst] = dir > 0 ? ["anode", "cathode"] : ["cathode", "anode"];
+                    const ready = sites[src].filter(site => site.ion && !site.ion.path);
+                    const free = sites[dst].filter(site => !site.ion);
+                    const from = nearest(src === "anode" ? stage(ready, true) : ready);
+                    const to = nearest(dst === "anode" ? stage(free, false) : free);
+                    if (!from.length || !to.length) return false;
+                    const [p, q] = [any(from, 3), any(to, 4)];
+                    const ion = p.ion;
+                    p.ion = null;
+                    q.ion = ion;
+                    // It crosses the membrane through one of the open pores nearest the middle of its trip. On the anode
+                    // side it goes from the graphite edge straight through the SEI, then along the electrolyte film to
+                    // the pore; on the cathode side it runs along the film between the membrane and the oxide to the
+                    // layer it enters
+                    const [my, mz] = [(p.pos.y + q.pos.y) / 2, (p.pos.z + q.pos.z) / 2];
+                    const pore = any([...open].sort((m, n) => Math.hypot(m.y - my, m.z - mz) - Math.hypot(n.y - my, n.z - mz)), 3);
+                    // In the liquid the field only biases an ion's random walk, so its line wanders: sideways steps along
+                    // each film and, about half the time, a step back inside the pore
+                    const drift = amp => (Math.random() * 2 - 1) * amp;
+                    const inY = y => THREE.MathUtils.clamp(y, SY[0] + 2, SY[1] - 2);
+                    const inZ = z => THREE.MathUtils.clamp(z, SZ[0] + 2, SZ[1] - 2);
+                    const mouth = x => V(x + drift(0.4), pore.y + drift(0.8), pore.z + drift(0.8));
+                    // One to three steps along a film from (y, z) toward the pore, each up to 2.5 Å off the direct line
+                    const wander = (x, y, z) => {
+                        const n = 1 + Math.floor(Math.random() * 3);
+                        return Array.from({ length: n }, (_, k) => {
+                            const f = (k + 1) / (n + 1);
+                            return V(x + drift(0.5), inY(y + (pore.y - y) * f + drift(2.5)), inZ(z + (pore.z - z) * f + drift(2.5)));
+                        });
+                    };
+                    const side = v => (v.x < 0 ? [v.clone(), hostEdge(v), V(SX[0], v.y, v.z), ...wander(films[0], v.y, v.z), mouth(films[0])]
+                        : [v.clone(), hostEdge(v), V(films[1] + drift(0.4), v.y + drift(0.5), v.z + drift(0.5)), ...wander(films[1], v.y, v.z), mouth(films[1])]);
+                    // Through the pore, as shares of its length from the source side, each point off the axis
+                    const inPore = f => {
+                        const [a, r] = [Math.random() * 2 * Math.PI, Math.random() * (pore.r - 1.4)];
+                        return V(p.pos.x < 0 ? MX[0] + (MX[1] - MX[0]) * f : MX[1] - (MX[1] - MX[0]) * f, pore.y + r * Math.cos(a), pore.z + r * Math.sin(a));
+                    };
+                    const back = 0.4 + Math.random() * 0.15;
+                    const through = Math.random() < 0.5 ? [inPore(back), inPore(back - 0.2), inPore(0.75)] : [inPore(0.3), inPore(0.7)];
+                    const pts = [...side(p.pos), ...through, ...side(q.pos).reverse()];
+                    // Where along the path it ionizes and where it recombines, as shares of the path length
+                    const legs = pts.slice(1).map((v, k) => v.distanceTo(pts[k]));
+                    const total = legs.reduce((sum, d) => sum + d, 0);
+                    ion.out = legs[0] / total;
+                    ion.in = 1 - legs[legs.length - 1] / total;
+                    ion.path = new THREE.CatmullRomCurve3(pts, false, "centripetal");
+                    ion.len = ion.path.getLength();
+                    ion.speed = 7 + Math.random() * 2;
+                    // Its solvent shell tumbles as it goes, about its own axis and at its own rate
+                    ion.axis = V(0, 0, 1).applyQuaternion(randomTurn(Math.random));
+                    ion.tumble = (Math.random() < 0.5 ? -1 : 1) * (0.8 + Math.random() * 1.2);
+                    ion.t = 0;
+                    ion.electron = { mesh: new THREE.Mesh(eGeo, eMat), path: electronPath(p.pos, q.pos) };
+                    ion.electron.mesh.visible = false;
+                    s.model.add(ion.electron.mesh);
+                    return true;
+                }
+
+                let running = !reduceMotion.matches;
+                let wait = 0;
+                function readout() {
+                    const soc = Math.round(sites.anode.filter(site => site.ion).length / TOTAL * 100);
+                    out("soc").textContent = `${soc}%${soc === 0 ? " · empty" : soc === 100 ? " · full" : ""}`;
+                }
+                function setDir(next) {
+                    dir = next;
+                    s.fig.querySelectorAll("[data-dir]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.dir) === dir)));
+                    out("anode").textContent = dir > 0 ? "Oxidation · loses e⁻" : "Reduction · gains e⁻";
+                    out("cathode").textContent = dir > 0 ? "Reduction · gains e⁻" : "Oxidation · loses e⁻";
+                    s.setLabel("circuit", dir > 0 ? "Device (load)" : "Charger");
+                }
+                s.fig.querySelectorAll("[data-dir]").forEach(b => b.addEventListener("click", () => {
+                    setDir(Number(b.dataset.dir));
+                    running = true;
+                    wait = 0;
+                    readout();
+                    s.request();
+                }));
+                setDir(1);
+                readout();
+                s.view({ yaw: -0.35, pitch: 0.3, w: 50 + CAT, h: 34, x: -CAT / 2, y: -3 }, true);
+
+                return {
+                    pick,
+                    anchors: {
+                        anode: V(-13, 8.6, 5.6),
+                        sei: V((SX[0] - 6.4) / 2, 9.6, 5.2),
+                        separator: V((MX[0] + MX[1]) / 2, SY[1], SZ[1]),
+                        electrolyte: V(films[1], -8, 5),
+                        cathode: V(14 + CAT, 8.1, 5.6),
+                        circuit: V(CAT / 2, 17, 0)
+                    },
+                    // A new lithium leaves every 0.3–0.65 s while running; it stops once the source electrode is empty. Between
+                    // ionizing and recombining the ion shrinks and turns blue, and its electron runs the circuit in step
+                    tick(dt) {
+                        let moving = 0;
+                        let shells = STATIC_EC;
+                        // The liquid's molecules jiggle whenever frames run (not under reduced motion)
+                        if (!reduceMotion.matches) jiggle(clock += dt);
+                        for (const ion of ions) {
+                            if (!ion.path) continue;
+                            ion.t = Math.min(1, ion.t + dt * ion.speed / ion.len);
+                            const u = ease(ion.t);
+                            ion.mesh.position.copy(ion.path.getPointAt(u));
+                            const charged = Math.min(1, Math.max(0, Math.min((u - ion.out) / 0.04, (ion.in - u) / 0.04)));
+                            ion.mesh.scale.setScalar(NEUTRAL_R + (ION_R - NEUTRAL_R) * charged);
+                            ion.mesh.material = charged > 0.5 ? ionMat : atomMat;
+                            // Solvated from the SEI's outer face to the cathode surface; bare in the SEI and the electrodes
+                            const x = ion.mesh.position.x;
+                            const solvated = Math.min(1, Math.max(0, Math.min((x - SX[0]) / 1.5, (6.7 + CAT - x) / 1.5)));
+                            if (solvated > 0.01 && ion.t < 1) {
+                                ion.turn.premultiply(tumble.setFromAxisAngle(ion.axis, dt * ion.tumble));
+                                for (let k = 0; k < 4; k++) {
+                                    const [pos, quat] = shellAt(ion.mesh.position, ion.turn, ion.twist, k, solvated);
+                                    ec.setMatrixAt(shells++, m4.compose(pos, quat, V(solvated, solvated, solvated)));
+                                }
+                            }
+                            const e = ion.electron;
+                            e.mesh.visible = u >= ion.out && u < ion.in;
+                            if (e.mesh.visible) e.mesh.position.copy(e.path.getPointAt((u - ion.out) / (ion.in - ion.out)));
+                            if (ion.t === 1) {
+                                ion.path = null;
+                                s.model.remove(e.mesh);
+                                ion.electron = null;
+                            } else moving++;
+                        }
+                        ec.count = shells;
+                        ec.instanceMatrix.needsUpdate = true;
+                        if (running && (wait -= dt) <= 0) {
+                            wait = 0.3 + Math.random() * 0.35;
+                            if (launch()) moving++;
+                            else if (!moving) running = false;
+                            readout();
+                        }
+                        return running || moving > 0;
+                    }
+                };
+            }
+        });
     }
 };
 
@@ -865,6 +2388,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
         const descContainer = $("project-description-container");
         clipPlayer.disconnect();
+        sceneCleanup.splice(0).forEach(dispose => dispose());
         descContainer.innerHTML = "";
         let figNo = 0;
         const sections = [];

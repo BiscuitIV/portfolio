@@ -8,7 +8,7 @@
 "use strict";
 
 // Names in the `figures` registry in script.js; keep in step with it
-const FIGURES = ["airfoils", "polars", "timeline", "sweep", "reynolds"];
+const FIGURES = ["airfoils", "polars", "timeline", "sweep", "reynolds", "cell", "ions"];
 const PREFIX = "const projects = ";
 const UPDATES_PREFIX = "const updates = ";
 const REGION_RE = /<!-- edit:([\w-]+) -->\n([\s\S]*?)\n([ \t]*)<!-- \/edit:\1 -->/g;
