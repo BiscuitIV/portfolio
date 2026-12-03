@@ -5,6 +5,9 @@
 //  - index.html: only the text between `<!-- edit:name -->` and `<!-- /edit:name -->` markers,
 //    plus the two description <meta> tags and the og:image tags; everything else stays byte-identical.
 // Edits live in the page until Save. Leaving a page commits its edits to the in-memory copy.
+// The Preview column renders the real page from that copy (beside the editor, or alone); pictures dropped or pasted in are written to web/uploads/.
+// Text only hides pictures, clips and figures in the editor for writing.
+// There are no alt-text fields: stored alt text is kept, and a new picture's alt comes from its caption (or the update's title).
 "use strict";
 
 // Names in the `figures` registry in script.js; keep in step with it
@@ -156,6 +159,13 @@ function editable(tag, value, { rich = false, cls = "", placeholder = "", onEnte
     });
     el.addEventListener("paste", e => {
         e.preventDefault();
+        // Pasted pictures go to the write-up, which listens for "ed-files"; anywhere else they can't go
+        const files = [...e.clipboardData.files];
+        if (files.length) {
+            const taken = !el.dispatchEvent(new CustomEvent("ed-files", { bubbles: true, cancelable: true, detail: files }));
+            if (!taken) setStatus("Paste pictures into the write-up, or use Choose… beside an image.", true);
+            return;
+        }
         const text = e.clipboardData.getData("text/plain").replace(/\s*\n\s*/g, " ");
         document.execCommand("insertText", false, text);
     });
@@ -235,12 +245,14 @@ function closeMenu() { openMenu?._off(); openMenu?.remove(); openMenu = null; }
 function setStatus(text, isError = false) {
     const s = $("ed-status");
     s.textContent = text;
+    s.title = text;
     s.classList.toggle("ed-status-err", isError);
 }
 
 function markDirty() {
     if (state.view) state.view.dirty = true;
     refreshDirty();
+    schedulePreview();
 }
 
 function anyDirty() { return state.contentDirty || state.htmlDirty || !!state.view?.dirty; }
@@ -253,6 +265,150 @@ function refreshDirty() {
 }
 
 addEventListener("beforeunload", e => { if (anyDirty()) e.preventDefault(); });
+
+// ---------- Live preview ----------
+
+// The real page, built from the working copy: index.html as edited, with content.js inlined and a <base>
+// so its relative paths (style.css, script.js, images, the Three.js import) load from the site folder.
+// The boot script opens the project being edited and keeps "#key" links inside the frame, which the
+// <base> would otherwise send to the saved site.
+const preview = { on: false, phone: false, timer: 0, frame: null, pending: null };
+
+function previewDoc(key) {
+    const root = new URL(".", location.href).href;
+    const boot = `<script>(() => {
+${key ? `location.hash = ${JSON.stringify(encodeURIComponent(key))};` : ""}
+document.addEventListener("click", e => {
+    const a = e.target.closest && e.target.closest('a[href^="#"]');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+    e.preventDefault();
+    location.hash = a.getAttribute("href").slice(1);
+}, true);
+})();</script>`;
+    const content = serializeContent(state.projects).replace(/<\/(script)/gi, "<\\/$1");
+    return state.workingHtml
+        .replace(/<head[^>]*>/i, m => `${m}\n<base href="${root}">\n${boot}`)
+        .replace(/<script src="content\.js"><\/script>/, () => `<script>${content}</script>`);
+}
+
+function schedulePreview(delay = 700) {
+    if (!preview.on || !state.view) return;
+    clearTimeout(preview.timer);
+    preview.timer = setTimeout(renderPreview, delay);
+}
+
+// Moves the open page's edits into the working copy (Save stays enabled) and loads the page in a new
+// frame, which replaces the old one once loaded, at the same scroll position when it shows the same page
+function renderPreview() {
+    clearTimeout(preview.timer);
+    if (!preview.on || !state.view) return;
+    state.view.commit();
+    refreshDirty();
+    const key = state.view.key === "home" ? "" : state.view.key;
+    const stage = $("ed-preview-stage");
+    const old = preview.frame;
+    const f = h("iframe", { class: "ed-frame is-loading", title: "Preview of the page" });
+    f._key = key;
+    preview.pending = f;
+    f.addEventListener("load", () => {
+        if (preview.pending !== f) { f.remove(); return; }
+        try { if (old?._key === key) f.contentWindow.scrollTo(0, old.contentWindow.scrollY); } catch { /* old frame gone */ }
+        f.classList.remove("is-loading");
+        old?.remove();
+        preview.frame = f;
+        preview.pending = null;
+    }, { once: true });
+    stage.querySelectorAll(".ed-frame.is-loading").forEach(x => x.remove());
+    stage.append(f);
+    sizePreview();
+    f.srcdoc = previewDoc(key);
+}
+
+// Desktop draws the page 1280 px wide, scaled to fit; Phone draws it 390 px wide
+function sizePreview() {
+    const stage = $("ed-preview-stage");
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const w = preview.phone ? 390 : 1280;
+    const s = Math.min(1, sw / w);
+    for (const f of stage.querySelectorAll(".ed-frame")) {
+        f.style.width = `${w}px`;
+        f.style.height = `${sh / s}px`;
+        f.style.transform = `scale(${s})`;
+        f.style.left = `${Math.max(0, (sw - w * s) / 2)}px`;
+    }
+}
+
+// Layout: "editor" (editor alone), "split" (editor beside the preview) or "preview" (the preview alone).
+// The page list stays in every layout; edits still commit to the working copy while the editor is hidden.
+function setLayout(mode) {
+    const on = mode !== "editor";
+    const was = preview.on;
+    preview.on = on;
+    localStorage.setItem("editor-layout", mode);
+    document.body.classList.toggle("has-preview", on);
+    document.body.classList.toggle("mode-preview", mode === "preview");
+    $("ed-preview").hidden = !on;
+    for (const b of $("ed-layout").children) b.setAttribute("aria-pressed", String(b.dataset.layout === mode));
+    $("ed-preview-size").hidden = !on;
+    if (on && !was) renderPreview();
+    else if (on) sizePreview();
+    else { clearTimeout(preview.timer); $("ed-preview-stage").replaceChildren(); preview.frame = preview.pending = null; }
+}
+
+// Copy text: the open page's words as plain text (for a spell checker or a read-through), from the working copy.
+// Figures, pictures and clips are left out; their captions are kept.
+function pageText() {
+    state.view.commit();
+    refreshDirty();
+    // Block elements end a line; runs of spaces inside a line collapse
+    const plain = html => {
+        const d = document.createElement("div");
+        d.innerHTML = html || "";
+        d.querySelectorAll("img, video, script, style").forEach(el => el.remove());
+        d.querySelectorAll("br").forEach(el => el.replaceWith("\n"));
+        d.querySelectorAll("p, li, dt, dd, div, h1, h2, h3, h4, section, header, ul, ol, dl").forEach(el => el.append("\n"));
+        return d.textContent.split("\n").map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
+    };
+    const out = [];
+    const add = (...parts) => { const t = parts.map(plain).filter(Boolean).join("\n"); if (t) out.push(t); };
+    if (state.view.key === "home") {
+        for (const u of state.updates || []) add(`${u.date} · ${u.title}`, u.text);
+        for (const [name, body] of Object.entries(regions(state.workingHtml))) add(plain(body) && (REGION_LABELS[name] || name).toUpperCase(), body);
+    } else {
+        const p = state.projects[state.view.key];
+        add(p.title, p.subtitle, p.outcome);
+        add(...[["Problem", p.problem], ["Role", p.role], ["Tools", p.tools], ["Timeline", p.date]]
+            .filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`));
+        add(...(p.results || []).map(r => r.filter(Boolean).join(" · ")));
+        add(p.image?.caption);
+        const walk = items => (items || []).forEach(it => {
+            if (typeof it === "string") add(it);
+            else if ("heading" in it) add(it.heading.toUpperCase());
+            else if ("list" in it) add(it.list.map(li => `• ${plain(li)}`).join("<br>"));
+            else if ("media" in it) add(it.caption);
+            else if ("fold" in it) { add(it.fold); walk(it.text); }
+        });
+        walk(p.text);
+    }
+    return out.join("\n\n");
+}
+
+async function copyText() {
+    if (!state.view) return;
+    try {
+        await navigator.clipboard.writeText(pageText());
+        setStatus("Copied this page's text.");
+    } catch {
+        setStatus("Couldn't copy: the browser blocked clipboard access.", true);
+    }
+}
+
+// Text only: hides pictures, clips and interactive figures in the editor; they stay in the content as they are
+function setTextOnly(on) {
+    localStorage.setItem("editor-text-only", on ? "1" : "0");
+    document.body.classList.toggle("text-only", on);
+    $("ed-text-only").setAttribute("aria-pressed", String(on));
+}
 
 // ---------- Files ----------
 
@@ -448,11 +604,155 @@ async function listMedia() {
 const toSrc = path => encodeURI(path);
 const fromSrc = src => { try { return decodeURI(src); } catch { return src; } };
 
+// ---------- Adding files from the computer (drop, paste, upload) ----------
+
+// New files go into web/uploads/. Photos over MAX_SIDE on the long side (or not JPEG/PNG/WebP) are
+// redrawn to fit and saved as JPEG (PNG stays PNG, for screenshots); .mp4 clips are copied with a .jpg
+// poster from their first frame. Returns the new files' src strings.
+const UPLOAD_DIR = ["web", "uploads"];
+const MAX_SIDE = 1600;
+
+async function importFiles(fileList) {
+    const files = [...fileList].filter(f => /^image\//.test(f.type) || /\.mp4$/i.test(f.name));
+    if (!files.length) { setStatus("Only photos and .mp4 clips can be added.", true); return []; }
+    if (!state.dir) {
+        setStatus("This browser can't write into the folder. Copy the file into the site folder, then use Choose….", true);
+        return [];
+    }
+    let dir = state.dir;
+    for (const name of UPLOAD_DIR) dir = await dir.getDirectoryHandle(name, { create: true });
+    const out = [], notes = [];
+    for (const file of files) {
+        try {
+            setStatus(`Adding ${file.name}…`);
+            const isClip = /\.mp4$/i.test(file.name);
+            let ext = (file.name.match(/\.(\w+)$/)?.[1] || file.type.split("/")[1] || "").toLowerCase();
+            let blob = file;
+            if (!isClip) [blob, ext] = await webImage(file, ext);
+            // A pasted screenshot arrives as "image.png"
+            const stem = /^image\.\w+$/i.test(file.name) ? `screenshot-${new Date().toLocaleDateString("en-CA")}`
+                : file.name.replace(/\.\w+$/, "");
+            const slug = stem.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "image";
+            const base = await freeName(dir, slug, isClip ? ["mp4", "jpg"] : [ext]);
+            const name = `${base}.${isClip ? "mp4" : ext}`;
+            await writeBlob(dir, name, blob);
+            const path = [...UPLOAD_DIR, name].join("/");
+            state.files?.push(path);
+            if (isClip) {
+                const poster = await posterOf(file);
+                if (poster) { await writeBlob(dir, `${base}.jpg`, poster); state.files?.push(path.replace(/\.mp4$/, ".jpg")); }
+                if (file.size > 20e6) notes.push(`${name} is ${Math.round(file.size / 1e6)} MB; re-encode it (H.264, ≤ 1280 px, no audio) before publishing`);
+            }
+            out.push(toSrc(path));
+        } catch (err) {
+            notes.push(`couldn't add ${file.name} (${err.message || "unreadable file"})`);
+        }
+    }
+    state.files?.sort((a, b) => a.localeCompare(b));
+    const added = out.length ? `Added ${out.map(s => fromSrc(s).split("/").pop()).join(", ")} to ${UPLOAD_DIR.join("/")}` : "";
+    setStatus([added, ...notes].filter(Boolean).join(". "), !out.length || notes.some(n => n.startsWith("couldn't")));
+    return out;
+}
+
+async function webImage(file, ext) {
+    if (ext === "jpeg") ext = "jpg";
+    if (ext === "svg+xml") ext = "svg";
+    if (ext === "svg" || ext === "gif") return [file, ext];
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+    if (scale === 1 && ["jpg", "png", "webp"].includes(ext)) { bmp.close(); return [file, ext]; }
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale);
+    c.height = Math.round(bmp.height * scale);
+    const g = c.getContext("2d");
+    g.imageSmoothingQuality = "high";
+    g.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    const png = ext === "png";
+    const blob = await new Promise(r => c.toBlob(r, png ? "image/png" : "image/jpeg", 0.85));
+    return [blob, png ? "png" : "jpg"];
+}
+
+// First frame of a clip as a JPEG, at most 1280 px on the long side; null if the browser can't decode it
+function posterOf(file) {
+    return new Promise(resolve => {
+        const v = document.createElement("video");
+        const url = URL.createObjectURL(file);
+        let settled = false;
+        const done = blob => { if (settled) return; settled = true; URL.revokeObjectURL(url); resolve(blob); };
+        setTimeout(() => done(null), 10000);
+        v.muted = true;
+        v.preload = "auto";
+        v.onloadeddata = () => { v.currentTime = Math.min(0.1, (v.duration || 0) / 2); };
+        v.onseeked = () => {
+            const scale = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
+            const c = document.createElement("canvas");
+            c.width = Math.round(v.videoWidth * scale);
+            c.height = Math.round(v.videoHeight * scale);
+            c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+            c.toBlob(done, "image/jpeg", 0.85);
+        };
+        v.onerror = () => done(null);
+        v.src = url;
+    });
+}
+
+// The first of slug, slug-2, slug-3… for which no file with any of the extensions exists yet
+async function freeName(dir, slug, exts) {
+    const exists = async name => { try { await dir.getFileHandle(name); return true; } catch { return false; } };
+    for (let n = 1; ; n++) {
+        const base = n > 1 ? `${slug}-${n}` : slug;
+        if (!(await Promise.all(exts.map(e => exists(`${base}.${e}`)))).some(Boolean)) return base;
+    }
+}
+
+async function writeBlob(dir, name, blob) {
+    const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+    await w.write(blob);
+    await w.close();
+}
+
+// Lets files from the computer be dropped on el; onFiles(files, event)
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes("Files");
+function dropTarget(el, onFiles) {
+    el.addEventListener("dragover", e => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        document.querySelectorAll(".is-drop").forEach(x => x !== el && x.classList.remove("is-drop"));
+        el.classList.add("is-drop");
+    });
+    el.addEventListener("dragleave", e => { if (!el.contains(e.relatedTarget)) el.classList.remove("is-drop"); });
+    el.addEventListener("drop", e => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        el.classList.remove("is-drop");
+        onFiles(e.dataTransfer.files, e);
+    });
+}
+// A file dropped anywhere else would make the browser open it and leave the editor
+addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener("drop", e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    document.querySelectorAll(".is-drop").forEach(x => x.classList.remove("is-drop"));
+});
+
+// The picker's upload button and drop area hand files to whichever pickFile() call is open
+let pickerTake = null;
+
 function pickFile(filter = MEDIA_EXT) {
     return new Promise(async resolve => {
         const dialog = $("ed-picker"), grid = $("ed-picker-grid"), input = $("ed-picker-filter");
         const files = (await listMedia()).filter(f => filter.test(f));
         let chosen = null;
+        $("ed-picker-file").accept = [filter.test("a.jpg") && "image/*", filter.test("a.mp4") && "video/mp4"].filter(Boolean).join(",");
+        $("ed-picker-upload").hidden = !state.dir;
+        pickerTake = async list => {
+            const [src] = (await importFiles(list)).filter(s => filter.test(s));
+            if (src) { chosen = fromSrc(src); dialog.close(); }
+        };
         const draw = () => {
             const typed = input.value.trim().replace(/^\.?\//, "");
             const q = typed.toLowerCase();
@@ -470,7 +770,7 @@ function pickFile(filter = MEDIA_EXT) {
         input.value = "";
         input.oninput = draw;
         draw();
-        dialog.onclose = () => resolve(chosen);
+        dialog.onclose = () => { pickerTake = null; resolve(chosen); };
         dialog.showModal();
         input.focus();
     });
@@ -528,6 +828,7 @@ function go(key) {
     $("ed-view").href = key === "home" ? "index.html" : `index.html#${key}`;
     scrollTo(0, 0);
     refreshDirty();
+    if (preview.on) renderPreview();
 }
 
 function newProject() {
@@ -566,35 +867,36 @@ function homeView(main) {
         metaInputs.push(input);
         return field(label, input);
     });
-    doc.append(section("Page", "Shown by search engines and link previews, not on the page itself.", metaFields),
-        h("p", { class: "mono muted ed-hint" },
-            "Click any text to edit it. Hover an entry or skill for move, duplicate (how you add one) and delete. Enter in a bullet starts a new one."));
 
-    // The idle panel's feed (`updates` in content.js), then home-page images outside the résumé regions:
-    // each index row's thumbnail (in content.js) and the link-preview card (the og:image tags)
+    doc.append(h("p", { class: "mono muted ed-hint" }, "Click any text to edit it. Hover an entry or skill to move, duplicate or delete it."));
+
+    // The idle panel's feed (`updates` in content.js)
     const feed = state.updates && updatesEditor(state.updates);
-    if (feed) doc.append(section("Recent updates",
-        "Newest first. The panel beside the index shows the newest one's image (or its linked part's) and its date and title as a link; phones show the newest image under the bio.",
-        feed.el));
-    const thumbs = Object.entries(state.projects).filter(([, p]) => !p.hidden).map(([key, p]) => {
-        const preview = h("img", { class: "ed-thumb", src: p.thumb || "", alt: "", hidden: !p.thumb });
-        const path = pathField(p.thumb || "", "Image path", IMAGE_EXT, v => { preview.src = v; preview.hidden = !v; });
-        return { key, value: path.value, el: field(p.title || key, h("div", { class: "ed-row" }, preview, path.el)) };
-    });
-    doc.append(section("Index thumbnails", "One per index row; a row without one shows an empty box.", ...thumbs.map(t => t.el)));
-    const social = socialCardFields(() => { social.dirty = true; markDirty(); });
-    if (social) doc.append(section("Link preview", "The card shown when the site is shared. 1200 × 630 works best.", ...social.el));
+    if (feed) doc.append(section("Recent updates", "Newest first; the newest one shows beside the index.", feed.el));
 
+    // The résumé regions of index.html
     for (const [name, body] of Object.entries(parts)) {
         const region = h("div", { class: `ed-region${name === "about" ? " about" : ""}` });
         region.innerHTML = body;
         const changed = () => { editors[name].dirty = true; markDirty(); };
         wireRegion(region, changed);
         editors[name] = { region, dirty: false };
-        doc.append(h("section", { class: "ed-section" },
-            h("h2", { class: "mono section-head" }, REGION_LABELS[name] || name), region,
-            region.querySelector("img.headshot") && portraitControls(region.querySelector("img.headshot"), changed)));
+        const portrait = region.querySelector("img.headshot");
+        doc.append(section(REGION_LABELS[name] || name, null, region, portrait && portraitControls(portrait, changed)));
+        if (portrait) doc.lastChild.classList.add("ed-visual");
     }
+
+    // Settings, collapsed: the description meta tags, each index row's thumbnail (in content.js)
+    // and the link-preview card (the og:image tags)
+    const thumbs = Object.entries(state.projects).filter(([, p]) => !p.hidden).map(([key, p]) => {
+        const path = pathField(p.thumb || "", "No thumbnail", IMAGE_EXT);
+        return { key, value: path.value, el: field(p.title || key, path.el) };
+    });
+    const social = socialCardFields(() => { social.dirty = true; markDirty(); });
+    doc.append(section("Site settings", null, { closed: true },
+        h("h3", { class: "mono muted ed-subhead" }, "Descriptions for search and link previews"), metaFields,
+        h("h3", { class: "mono muted ed-subhead" }, "Index thumbnails"), thumbs.map(t => t.el),
+        social && h("h3", { class: "mono muted ed-subhead" }, "Link-preview card (1200 × 630)"), social?.el));
 
     function commit() {
         if (!view.dirty) return;
@@ -632,14 +934,13 @@ function socialCardFields(changed) {
     const base = get("url") || "";
     const local = s => base && s.startsWith(base) ? s.slice(base.length) : s;
     // Values as written in the file (attribute-escaped)
-    const tags = { "image": src, "image:width": get("image:width"), "image:height": get("image:height"), "image:alt": get("image:alt") };
+    // og:image:alt is left as written
+    const tags = { "image": src, "image:width": get("image:width"), "image:height": get("image:height") };
     const preview = h("img", { class: "ed-thumb", src: local(src), alt: "" });
     const size = h("span", { class: "mono-data muted" });
-    const showSize = () => { size.textContent = `${fromSrc(local(tags.image))} · ${tags["image:width"] ?? "?"} × ${tags["image:height"] ?? "?"}`; };
+    const showSize = () => { size.textContent = `${fromSrc(local(tags.image)).split("/").pop()} · ${tags["image:width"] ?? "?"} × ${tags["image:height"] ?? "?"}`; };
     showSize();
-    const alt = h("input", { class: "ed-input", value: unescAttr(tags["image:alt"] || ""),
-        oninput: () => { tags["image:alt"] = escAttr(alt.value.replace(/\s+/g, " ").trim()); changed(); } });
-    const change = btn("Change image…", async () => {
+    const change = btn("Change…", async () => {
         const f = await pickFile(IMAGE_EXT);
         if (!f) return;
         const path = toSrc(f), dims = await measure(path);
@@ -654,19 +955,17 @@ function socialCardFields(changed) {
     });
     return {
         dirty: false,
-        el: [field("Image", h("div", { class: "ed-row" }, preview, size, change)), field("Alt text", alt)],
+        el: [field("Image", h("div", { class: "ed-row" }, preview, size, change))],
         // Rewrites only the tags already in the file; none are added
         apply: html => Object.entries(tags).reduce((acc, [name, v]) =>
             v === undefined ? acc : acc.replace(ogRe(name), (m, a, b, c) => a + v + c), html)
     };
 }
 
-// The About portrait: swap the photo (its width and height attributes follow it) and edit the alt text.
+// The About portrait: swap the photo (its width and height attributes follow it; its alt text is kept).
 // The site shows it at 4:5, cropped to fill, 192 px wide, so 384 × 480 or larger stays sharp.
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif|svg)$/i;
 function portraitControls(img, changed) {
-    const alt = h("input", { class: "ed-input", value: img.getAttribute("alt") || "",
-        oninput: () => { img.setAttribute("alt", alt.value); changed(); } });
     const size = h("span", { class: "mono-data muted" });
     const showSize = () => { size.textContent = `${img.getAttribute("src")} · ${img.getAttribute("width")} × ${img.getAttribute("height")}`; };
     showSize();
@@ -684,8 +983,7 @@ function portraitControls(img, changed) {
             setStatus(dims.width < 384 || dims.height < 480
                 ? `${f} is ${dims.width} × ${dims.height}; under 384 × 480 it will look soft. It's cropped to 4:5.`
                 : `Portrait set to ${f}. It's cropped to 4:5 on the page.`);
-        }))),
-        field("Alt text", alt));
+        }))));
 }
 
 const LEAF = "p, dt, dd, li, .entry-title, .entry-meta, .entry-desc";
@@ -816,8 +1114,7 @@ function projectView(main, key) {
     title.style.margin = "0 0 var(--s-3)";
     subtitle.style.margin = "0 0 var(--s-5)";
     doc.append(
-        h("p", { class: "mono muted ed-hint" }, `#${key}`, " · ",
-            h("label", {}, hidden, " Hidden (kept in content.js, left off the site)")),
+        h("p", { class: "mono muted ed-hint" }, h("label", { title: "Kept in content.js but left off the site" }, hidden, " Hidden from site")),
         title, subtitle);
     get.title = () => title.value();
     get.subtitle = () => opt(subtitle.value(), proj.subtitle);
@@ -827,8 +1124,8 @@ function projectView(main, key) {
     const outcome = editable("p", proj.outcome, { rich: true, cls: "", placeholder: "One front-loaded result line" });
     outcome.style.margin = "0";
     const tags = tagInput(proj.tags || []);
-    const thumb = pathField(proj.thumb || "", "Image path");
-    doc.append(section("Index row", "The row on the home page: the headline result, its discipline tags, and a thumbnail.",
+    const thumb = pathField(proj.thumb || "", "No thumbnail", IMAGE_EXT);
+    doc.append(section("Index row", "The project's row on the home page.", { closed: true },
         field("Outcome", outcome), field("Tags", tags.el), field("Thumbnail", thumb.el)));
     get.outcome = () => opt(outcome.value(), proj.outcome);
     get.tags = () => tags.value().length ? tags.value() : (proj.tags ? [] : undefined);
@@ -838,26 +1135,27 @@ function projectView(main, key) {
     const summary = {};
     const sumFields = [["problem", "Problem"], ["role", "Role"], ["tools", "Tools"], ["date", "Timeline"]];
     for (const [k] of sumFields) summary[k] = editable("dd", proj[k], { placeholder: "—" });
-    doc.append(section("Summary", "The 15-second read at the top of the page. Empty rows are hidden.",
+    doc.append(section("Summary", "Empty rows are hidden.", { closed: true },
         h("dl", { class: "kv summary" }, sumFields.flatMap(([k, label]) => [h("dt", { class: "mono" }, label), summary[k]]))));
     for (const [k] of sumFields) get[k] = () => opt(summary[k].value(), proj[k]);
 
     // Results
     const results = resultsEditor(proj.results || []);
-    doc.append(section("Key results", "Value, label and detail. The first three also show in the home panel.", results.el));
+    doc.append(section("Key results", "The first three also show on the home page.", { closed: true }, results.el));
     get.results = () => results.value().length ? results.value() : (proj.results ? [] : undefined);
 
     // Hero media
     const hero = heroImageFields(proj.image || {});
-    const video = pathField(proj.video || "", "Clip path (.mp4), optional", /\.mp4$/i);
-    doc.append(section("Hero image", "The large figure under the results; a clip, if set, plays instead.",
+    const video = pathField(proj.video || "", "No clip", /\.mp4$/i);
+    doc.append(section("Hero image", "A clip, if set, plays instead of the image.", { closed: true },
         ...hero.el, field("Clip", video.el)));
+    doc.lastChild.classList.add("ed-visual");
     get.image = hero.value;
     get.video = () => opt(video.value(), proj.video);
 
     // Specs
     const specs = specsEditor(proj.specs);
-    doc.append(section("Spec sheet", "Grouped label/value rows. Leave the title and groups empty to hide the sheet.", specs.el));
+    doc.append(section("Spec sheet", "Leave it empty to hide the sheet.", { closed: true }, specs.el));
     get.specs = specs.value;
 
     // Body
@@ -865,8 +1163,17 @@ function projectView(main, key) {
     body.style.maxWidth = "none";
     (proj.text || []).forEach(item => body.append(block(item, false)));
     const addMenu = btn("+ Add block", e => showMenu(e.currentTarget, insertItems(null, body, false)), "bare mono chip ed-btn ed-add");
-    doc.append(section("Write-up", "Type like a doc: Enter starts a new paragraph, Backspace in an empty one removes it. Hover the left edge of a block for its menu. Select text to bold or link it.",
+    doc.append(section("Write-up", "Type like a doc. Select text to bold or link it. Paste or drop photos to add them.",
         body, addMenu));
+    // Pictures pasted into a paragraph, or dropped between blocks, become a Photos block after that block
+    const addPictures = (wrap, files) => {
+        const b = block({ media: [], caption: "" }, !!wrap?._inFold);
+        if (wrap) wrap.after(b); else body.append(b);
+        markDirty();
+        b._addFiles(files).then(() => { if (!b._value().media.length) b.remove(); });
+    };
+    body.addEventListener("ed-files", e => { e.preventDefault(); addPictures(e.target.closest(".ed-block"), e.detail); });
+    dropTarget(body, (files, e) => addPictures(e.target.closest?.(".ed-block"), files));
     get.text = () => collectBlocks(body);
 
     function commit() {
@@ -890,23 +1197,49 @@ function projectView(main, key) {
 // Empty optional strings drop the field, unless the project already stored it as ""
 const opt = (v, before) => v ? v : (before === "" ? "" : undefined);
 
+// A collapsible section; open unless the first kid is { closed: true }
 function section(title, hint, ...kids) {
-    return h("section", { class: "ed-section" },
-        h("h2", { class: "mono section-head" }, title),
+    const closed = kids[0]?.closed === true && kids.shift();
+    return h("details", { class: "ed-section", open: !closed },
+        h("summary", { class: "mono section-head" }, title),
         hint && h("p", { class: "mono muted ed-hint" }, hint), ...kids);
 }
 
 const field = (label, control) => h("div", { class: "ed-field" }, h("span", { class: "mono ed-label" }, label), control);
 
-function pathField(value, placeholder, filter = MEDIA_EXT, onChange) {
-    const changed = () => { markDirty(); onChange?.(input.value.trim()); };
-    const input = h("input", { class: "ed-input mono-data", value, placeholder, oninput: changed });
-    const el = h("div", { class: "ed-row" }, input,
-        btn("Choose…", async () => {
-            const f = await pickFile(filter);
-            if (f) { input.value = toSrc(f); changed(); }
-        }));
-    return { el, value: () => input.value.trim() };
+// A picture or clip chosen from the folder or dropped from the computer: thumbnail, file name, Choose… and Remove.
+// emptyText shows when there is none. value() is the src string ("" for none).
+function pathField(value, emptyText, filter = MEDIA_EXT) {
+    let path = value || "";
+    const thumb = h("span", { class: "ed-pf-thumb" });
+    const name = h("span", { class: "mono-data ed-name" });
+    const remove = btn("Remove", () => set(""));
+    function draw() {
+        const clip = /\.mp4$/i.test(path);
+        thumb.replaceChildren(...(!path ? [] : [clip
+            ? h("video", { class: "ed-thumb", src: path, poster: path.replace(/\.mp4$/i, ".jpg"), muted: true, preload: "none" })
+            : h("img", { class: "ed-thumb", src: path, alt: "" })]));
+        thumb.hidden = !path;
+        name.textContent = path ? fromSrc(path).split("/").pop() : emptyText;
+        name.title = path ? fromSrc(path) : "";
+        name.classList.toggle("muted", !path);
+        remove.hidden = !path;
+    }
+    function set(v) {
+        if (v === path) return;
+        path = v;
+        draw();
+        markDirty();
+    }
+    const el = h("div", { class: "ed-row ed-pathfield" }, thumb, name,
+        btn("Choose…", async () => { const f = await pickFile(filter); if (f) set(toSrc(f)); }), remove);
+    dropTarget(el, async files => {
+        const [src] = await importFiles(files);
+        if (src && filter.test(src)) set(src);
+        else if (src) setStatus(`${fromSrc(src)} was added, but this spot takes ${filter.test("a.mp4") ? "a clip" : "a photo"}.`, true);
+    });
+    draw();
+    return { el, value: () => path.trim() };
 }
 
 // The `updates` feed: one card per post (date, title, text, optional image, optional part link), newest first.
@@ -919,16 +1252,16 @@ function updatesEditor(initial) {
     function row(post) {
         const date = h("input", { type: "date", class: "ed-input mono-data", value: post.date || "", oninput: markDirty });
         const title = h("input", { class: "ed-input", value: post.title || "", oninput: markDirty, placeholder: "What changed" });
-        const text = h("textarea", { class: "ed-input", rows: 3, oninput: markDirty, placeholder: "<strong>Lead-in.</strong> One or two sentences." });
-        text.value = post.text || "";
-        const src = pathField(post.image?.src || "", "Image path (empty: the linked part's image)", IMAGE_EXT);
-        const alt = h("input", { class: "ed-input", value: post.image?.alt || "", oninput: markDirty, placeholder: "Describe the image" });
+        const text = editable("div", post.text, { rich: true, cls: "ed-input", placeholder: "A bold lead-in, then one or two sentences" });
+        const src = pathField(post.image?.src || "", "None: uses the linked part's image", IMAGE_EXT);
         const link = h("select", { class: "ed-input", onchange: markDirty }, h("option", { value: "" }, "No link"),
             keys.map(k => h("option", { value: k, selected: k === post.link }, state.projects[k].title || k)));
         const r = {
             value() {
-                const out = { ...post, date: date.value, title: title.value.trim(), text: text.value.trim() };
-                if (src.value()) out.image = { ...post.image, src: src.value(), alt: alt.value.trim() }; else delete out.image;
+                const out = { ...post, date: date.value, title: title.value.trim(), text: text.value() };
+                // Alt text: kept while the image is the same, otherwise the post's title
+                const alt = src.value() === post.image?.src && post.image?.alt != null ? post.image.alt : out.title;
+                if (src.value()) out.image = { ...post.image, src: src.value(), alt }; else delete out.image;
                 if (link.value) out.link = link.value; else delete out.link;
                 return out;
             }
@@ -937,7 +1270,7 @@ function updatesEditor(initial) {
             h("div", { class: "ed-card-head" }, date,
                 btn("Up", () => edit(posts => { const i = rows.indexOf(r); if (i > 0) posts.splice(i - 1, 0, posts.splice(i, 1)[0]); }), undefined, "Move up"),
                 btn("Delete", () => edit(posts => posts.splice(rows.indexOf(r), 1)), undefined, "Delete update")),
-            field("Title", title), field("Text", text), field("Image", src.el), field("Alt text", alt), field("Links to", link));
+            field("Title", title), field("Text", text), field("Image", src.el), field("Links to", link));
         return r;
     }
 
@@ -958,17 +1291,18 @@ function updatesEditor(initial) {
     return { el: h("div", {}, add, list), value: () => rows.map(r => r.value()) };
 }
 
-// A project's `image`: path, alt text and caption. value() is undefined without a path.
+// A project's `image`: path and caption. value() is undefined without a path.
+// Alt text is kept while the image is the same, otherwise taken from the caption.
 function heroImageFields(img) {
-    const src = pathField(img.src || "", "Image path");
-    const alt = h("input", { class: "ed-input", value: img.alt || "", oninput: markDirty, placeholder: "Describe the image" });
+    const src = pathField(img.src || "", "No image", IMAGE_EXT);
     const cap = h("input", { class: "ed-input", value: img.caption || "", oninput: markDirty, placeholder: "What it shows and why it matters" });
     return {
-        el: [field("Image", src.el), field("Alt text", alt), field("Caption", cap)],
+        el: [field("Image", src.el), field("Caption", cap)],
         value: () => {
             if (!src.value()) return undefined;
             const out = { src: src.value() };
-            if (alt.value || "alt" in img) out.alt = alt.value;
+            const alt = src.value() === img.src && img.alt != null ? img.alt : altFrom(cap.value);
+            if (alt || "alt" in img) out.alt = alt;
             if (cap.value || "caption" in img) out.caption = cap.value;
             return out;
         }
@@ -1083,6 +1417,7 @@ function block(item, inFold) {
         content = mediaBlock(item);
         wrap._type = "media";
         wrap._value = content._value;
+        wrap._addFiles = content._addFiles;
     } else if ("fold" in item) {
         content = foldBlock(item);
         wrap._type = "fold";
@@ -1098,6 +1433,8 @@ function block(item, inFold) {
     menuBtn.onclick = () => showMenu(menuBtn, blockMenu(wrap, inFold));
     addBtn.onclick = () => showMenu(addBtn, insertItems(wrap, wrap.parentElement, inFold));
     wrap.append(h("div", { class: "ed-gutter" }, addBtn, menuBtn), content);
+    wrap.dataset.type = wrap._type;   // Text only hides figure and media blocks by it
+    wrap._inFold = inFold;
     return wrap;
 }
 
@@ -1141,6 +1478,14 @@ function textOf(html) {
     const d = document.createElement("div");
     d.innerHTML = html;
     return d.textContent;
+}
+
+// Alt text made from a caption or title: plain text, cut at a word near 125 characters
+function altFrom(html) {
+    const t = textOf(html || "").replace(/\s+/g, " ").trim();
+    if (t.length <= 125) return t;
+    const cut = t.slice(0, 125);
+    return cut.slice(0, cut.lastIndexOf(" ") > 80 ? cut.lastIndexOf(" ") : 125).replace(/[\s,;:.–—-]+$/, "") + "…";
 }
 function htmlOf(text) {
     const d = document.createElement("div");
@@ -1291,12 +1636,8 @@ function mediaBlock(item) {
             ? h("video", { class: "ed-thumb", src: data.src, poster: data.src.replace(/\.mp4$/i, ".jpg"), muted: true, preload: "none" })
             : h("img", { class: "ed-thumb", src: data.src, alt: "", loading: "lazy" });
         let t = thumb();
-        const alt = h("textarea", { class: "ed-input", rows: 3, placeholder: "Alt text: what the image shows",
-            oninput: () => { data.alt = alt.value; markDirty(); } });
-        alt.value = unescAttr(data.alt || "");
-        const size = h("span", { class: "mono-data muted" }, `${data.width} × ${data.height}`);
-        const el = h("div", { class: "ed-media-item" }, t,
-            h("span", { class: "mono-data muted", title: fromSrc(data.src) }, fromSrc(data.src).split("/").pop()), size, alt,
+        const name = h("span", { class: "mono-data muted ed-name", title: fromSrc(data.src) }, fromSrc(data.src).split("/").pop());
+        const el = h("div", { class: "ed-media-item" }, t, name,
             h("div", { class: "ed-row" },
                 btn("←", () => { el.previousElementSibling?.before(el); markDirty(); }, undefined, "Move left"),
                 btn("Replace", async () => {
@@ -1309,35 +1650,41 @@ function mediaBlock(item) {
         async function setSrc(src) {
             const dims = await measure(src);
             if (!dims) { setStatus(`Couldn't load ${fromSrc(src)} to read its size.`, true); return; }
-            Object.assign(data, { src, width: dims.width, height: dims.height });
+            // A new picture gets new alt text, made from the caption
+            Object.assign(data, { src, width: dims.width, height: dims.height, alt: "" });
             const n = thumb();
             t.replaceWith(n);
             t = n;
-            el.children[1].textContent = fromSrc(src).split("/").pop();
-            size.textContent = `${dims.width} × ${dims.height}`;
+            name.textContent = fromSrc(src).split("/").pop();
+            name.title = fromSrc(src);
             markDirty();
         }
         el._setSrc = setSrc;
-        // Key order as stored: src, width, height, alt
+        // Key order as stored: src, width, height, alt. Stored alt text is kept as is; missing alt is the caption.
         // alt goes into an attribute through a template in script.js, so quotes are stored escaped
-        el._value = () => ({ src: data.src, width: data.width, height: data.height, alt: alt.value.trim().replace(/"/g, "&quot;") });
+        el._value = () => ({ src: data.src, width: data.width, height: data.height,
+            alt: data.alt || altFrom(caption.value()).replace(/"/g, "&quot;") });
         return el;
     };
     (item.media || []).forEach(it => list.append(mediaItem(it)));
-    const caption = editable("span", item.caption, { rich: true, cls: "mono muted ed-caption", placeholder: "Caption: what it shows and why it matters (no “Fig. N”)" });
+    const caption = editable("span", item.caption, { rich: true, cls: "mono muted ed-caption", placeholder: "Caption: what it shows and why it matters" });
+    async function add(src) {
+        const el = mediaItem({ src, width: 0, height: 0, alt: "" });
+        list.append(el);
+        await el._setSrc(src);
+        if (!el._value().width) el.remove();
+    }
     const card = h("div", { class: "ed-card" },
         h("div", { class: "ed-card-head" }, h("span", { class: "mono" }, "Photos and clips"),
-            h("span", { class: "mono muted" }, "Sized by aspect ratio; .mp4 clips need a .jpg poster beside them.")),
+            h("span", { class: "mono muted" }, "Drop files here")),
         list,
         btn("+ Add photo or clip", async () => {
             const f = await pickFile();
-            if (!f) return;
-            const el = mediaItem({ src: toSrc(f), width: 0, height: 0, alt: "" });
-            list.append(el);
-            await el._setSrc(toSrc(f));
-            el.querySelector("textarea").focus();
+            if (f) { await add(toSrc(f)); caretTo(caption, true); }
         }, "bare mono chip ed-btn ed-btn-sm ed-add-media"),
         caption);
+    card._addFiles = async files => { for (const src of await importFiles(files)) await add(src); };
+    dropTarget(card, card._addFiles);
     card._value = () => {
         const out = { media: [...list.children].map(el => el._value()) };
         const cap = caption.value();
@@ -1378,7 +1725,6 @@ function lint() {
         if (it.heading != null && inFold) notes.push(`${key}: heading “${it.heading}” is inside a fold, so Contents can't reach it`);
         if (it.caption && /^\s*fig(ure)?\.?\s*\d/i.test(it.caption)) notes.push(`${key}: a caption starts with a figure number; they're added automatically`);
         for (const m of it.media || []) {
-            if (!m.alt) notes.push(`${key}: ${fromSrc(m.src)} has no alt text`);
             if (!m.width || !m.height) notes.push(`${key}: ${fromSrc(m.src)} has no width or height`);
             if (/\.mp4$/i.test(m.src) && state.dir && state.files && !files.has(fromSrc(m.src).replace(/\.mp4$/i, ".jpg").toLowerCase()))
                 notes.push(`${key}: ${fromSrc(m.src)} has no .jpg poster beside it`);
@@ -1406,6 +1752,23 @@ $("ed-open").addEventListener("click", () => {
     openFolder(handle);
 });
 $("ed-save").addEventListener("click", save);
+$("ed-layout").addEventListener("click", e => { const b = e.target.closest("[data-layout]"); if (b) setLayout(b.dataset.layout); });
+$("ed-copy").addEventListener("click", copyText);
+$("ed-text-only").addEventListener("click", () => setTextOnly(!document.body.classList.contains("text-only")));
+$("ed-preview-size").addEventListener("click", e => {
+    preview.phone = !preview.phone;
+    e.currentTarget.textContent = preview.phone ? "Phone" : "Desktop";
+    sizePreview();
+});
+new ResizeObserver(sizePreview).observe($("ed-preview-stage"));
+// As last left (the older on/off preview setting maps to split or editor); editor alone by default on narrow screens
+const oldPreview = localStorage.getItem("editor-preview");
+setLayout(localStorage.getItem("editor-layout")
+    ?? (oldPreview ? (oldPreview === "1" ? "split" : "editor") : (innerWidth >= 1200 ? "split" : "editor")));
+setTextOnly(localStorage.getItem("editor-text-only") === "1");
+$("ed-picker-upload").addEventListener("click", () => $("ed-picker-file").click());
+$("ed-picker-file").addEventListener("change", async e => { await pickerTake?.(e.target.files); e.target.value = ""; });
+dropTarget($("ed-picker"), files => pickerTake?.(files));
 addEventListener("keydown", e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
 });

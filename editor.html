@@ -6,7 +6,9 @@
     <meta name="robots" content="noindex, nofollow">
     <title>Content editor · Portfolio</title>
     <!-- Local editor for content.js and the résumé regions of index.html. Never deployed (.vercelignore).
-         Saves in place with the File System Access API (Chrome, Edge, Brave with the flag on); otherwise saves as downloads. Serve the folder (Live Server, port 5501) and open /editor.html. -->
+         Saves in place with the File System Access API (Chrome, Edge, Brave with the flag on); otherwise saves as downloads. Serve the folder (Live Server, port 5501) and open /editor.html.
+         The layout switch shows the editor alone, the editor beside the Preview (the real page built from the unsaved edits), or the Preview alone;
+         Text only hides pictures, clips and interactive figures in the editor. Dropped or pasted pictures are written to web/uploads/. -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,400..700;1,400..700&display=swap">
@@ -17,15 +19,18 @@
 
         .ed-bar {
             position: sticky; top: 0; z-index: 20;
-            display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-4);
+            display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s-3) var(--s-4);
             padding: var(--s-3) var(--s-5);
             background: var(--paper); border-bottom: var(--line);
         }
-        .ed-bar .ed-brand { margin-right: auto; }
+        /* One row, so the sticky nav and preview can sit 57px down; a long status is cut short (full text in its tooltip) */
+        .ed-bar > * { flex: none; white-space: nowrap; }
+        .ed-bar > #ed-status { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
         .ed-dot { display: inline-block; width: 8px; height: 8px; margin-right: var(--s-1); border-radius: 50%; background: var(--accent); vertical-align: middle; }
         .ed-status-err { color: #B3261E; }
 
-        .ed-shell { flex: 1; display: grid; grid-template-columns: 220px 1fr; min-height: 0; }
+        .ed-shell { flex: 1; display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 0; }
+        .has-preview .ed-shell { grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1fr); }
         .ed-nav { position: sticky; top: 57px; align-self: start; padding: var(--s-5) var(--s-4); display: flex; flex-direction: column; gap: var(--s-1); }
         .ed-nav button { text-align: left; padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); }
         .ed-nav button:hover { background: var(--paper-2); }
@@ -34,9 +39,37 @@
         .ed-nav .ed-nav-label:first-child { margin-top: 0; }
 
         .ed-main { padding: var(--s-6) var(--s-6) var(--s-8); min-width: 0; }
+        .has-preview .ed-main { padding-inline: var(--s-7) var(--s-5); }
+        /* Preview alone: the page list stays, so another page can be opened */
+        .mode-preview .ed-shell { grid-template-columns: 200px minmax(0, 1fr); }
+        .mode-preview .ed-main { display: none; }
+
+        /* Layout switch: three joined toggle chips */
+        .ed-seg { display: inline-flex; }
+        .ed-seg .chip { border-radius: 0; }
+        .ed-seg .chip + .chip { margin-left: -1px; }
+        .ed-seg .chip:first-child { border-radius: var(--radius-chip) 0 0 var(--radius-chip); }
+        .ed-seg .chip:last-child { border-radius: 0 var(--radius-chip) var(--radius-chip) 0; }
+        .ed-seg .chip:focus-visible { position: relative; z-index: 1; }
+
+        /* Text only: pictures, clips, figures and their fields are left out of the editor (still saved as they are) */
+        .text-only :is(.ed-visual, .ed-block[data-type="figure"], .ed-block[data-type="media"], .ed-field:has(.ed-pathfield), .ed-thumb) { display: none; }
+
+        /* Live preview: the real page in a frame, sticky beside the editor */
+        .ed-preview { position: sticky; top: 57px; height: calc(100vh - 57px); border-left: var(--line); background: var(--paper-2); }
+        .ed-preview-stage { position: relative; width: 100%; height: 100%; overflow: hidden; }
+        .ed-frame { position: absolute; top: 0; border: 0; background: var(--paper); transform-origin: 0 0; }
+        .ed-frame.is-loading { visibility: hidden; }
         .ed-doc { max-width: 820px; margin-inline: auto; }
-        .ed-section { margin: 0 0 var(--s-7); }
-        .ed-section > .section-head { margin-bottom: var(--s-4); }
+        .ed-section { margin: 0 0 var(--s-6); }
+        .ed-section > .section-head { margin-bottom: var(--s-4); display: flex; gap: var(--s-2); align-items: baseline; list-style: none; cursor: pointer; }
+        .ed-section > .section-head::-webkit-details-marker { display: none; }
+        .ed-section > .section-head::before { content: "+"; content: "+" / ""; width: 1ch; color: var(--accent); }
+        .ed-section[open] > .section-head::before { content: "\2212"; content: "\2212" / ""; }
+        .ed-section > .section-head:hover { color: var(--accent); }
+        .ed-section:not([open]) > .section-head { margin-bottom: 0; }
+        .ed-subhead { margin: var(--s-5) 0 var(--s-3); font-size: var(--t-12); font-weight: 500; }
+        .ed-subhead:first-of-type { margin-top: 0; }
         .ed-hint { margin: 0 0 var(--s-4); }
         .ed-empty { max-width: 52ch; margin: var(--s-8) auto; }
         .ed-empty p { margin: 0 0 var(--s-4); }
@@ -47,7 +80,9 @@
         [contenteditable]:focus { background: #fff; box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px #fff; }
         [contenteditable]:empty::before { content: attr(data-placeholder); color: var(--ink-2); opacity: 0.6; pointer-events: none; }
 
-        .ed-field { display: grid; grid-template-columns: 9em 1fr; gap: var(--s-1) var(--s-4); align-items: baseline; margin: 0 0 var(--s-3); }
+        .ed-field { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: var(--s-1) var(--s-4); align-items: baseline; margin: 0 0 var(--s-3); }
+        .ed-field:has(> .ed-pathfield) { align-items: center; }
+        div.ed-input[contenteditable] { min-height: 3.2em; line-height: 1.5; }
         .ed-field > label, .ed-field > .ed-label { color: var(--ink-2); }
         .ed-input, .ed-select {
             width: 100%; box-sizing: border-box; padding: var(--s-1) var(--s-2);
@@ -98,6 +133,10 @@
         .ed-media-item .ed-thumb { width: 180px; height: 120px; }
         .ed-row > .ed-thumb { flex: none; width: 96px; height: 64px; }
         .ed-media-item .ed-row { justify-content: space-between; }
+        .ed-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+        .ed-pathfield .ed-name { flex: 1; }
+        .ed-pf-thumb .ed-thumb { display: block; width: 96px; height: 64px; }
+        .is-drop { outline: 2px dashed var(--accent); outline-offset: 2px; background: var(--paper-2); }
         .ed-caption { display: block; margin-top: var(--s-2); }
         .ed-fold { margin: 0 0 var(--s-5); padding: var(--s-3) var(--s-3) var(--s-1) var(--s-5); border-top: var(--line-soft); border-bottom: var(--line-soft); }
         .ed-fold > .ed-row { margin-bottom: var(--s-3); }
@@ -131,6 +170,7 @@
         .ed-picker::backdrop { background: rgba(17, 18, 20, 0.4); }
         .ed-picker-head { position: sticky; top: 0; display: flex; gap: var(--s-3); align-items: center; padding: var(--s-3) var(--s-4); background: var(--paper); border-bottom: var(--line); }
         .ed-picker-head .ed-input { flex: 1; font-size: var(--t-18); }
+        .ed-picker.is-drop { outline-offset: -6px; }
         .ed-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s-3); padding: var(--s-4); }
         .ed-picker-grid button { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-1); text-align: left; border: var(--line); border-radius: var(--radius-sm); background: var(--paper); }
         .ed-picker-grid button:hover, .ed-picker-grid button:focus-visible { border-color: var(--accent); }
@@ -142,7 +182,10 @@
         .ed-lint ul { margin: var(--s-1) 0 0; padding-left: var(--s-5); }
 
         @media (max-width: 860px) {
-            .ed-shell { grid-template-columns: 1fr; }
+            .ed-bar { flex-wrap: wrap; }
+            .ed-shell, .has-preview .ed-shell { grid-template-columns: 1fr; }
+            .ed-preview, #ed-layout, #ed-preview-size { display: none; }
+            .mode-preview .ed-main { display: block; }
             .ed-nav { position: static; flex-direction: row; flex-wrap: wrap; padding: var(--s-3) var(--s-4) 0; }
             .ed-nav .ed-nav-label { display: none; }
             .ed-main { padding: var(--s-5) var(--s-4) var(--s-8) var(--s-7); }
@@ -157,6 +200,14 @@
         <button type="button" class="bare mono chip ed-btn" id="ed-open">Open site folder</button>
         <a class="mono link" href="index.html" target="_blank" rel="noopener" id="ed-view">View site</a>
         <span class="mono muted" id="ed-status" aria-live="polite"></span>
+        <button type="button" class="bare mono chip ed-btn" id="ed-copy" title="Copy the open page's text as plain text">Copy text</button>
+        <button type="button" class="bare mono chip ed-btn" id="ed-text-only" aria-pressed="false" title="Hide pictures, clips and interactive figures while editing text">Text only</button>
+        <span class="ed-seg" id="ed-layout" role="group" aria-label="Layout">
+            <button type="button" class="bare mono chip ed-btn" data-layout="editor" aria-pressed="false" title="Editor only">Editor</button>
+            <button type="button" class="bare mono chip ed-btn" data-layout="split" aria-pressed="false" title="Editor with the page beside it">Split</button>
+            <button type="button" class="bare mono chip ed-btn" data-layout="preview" aria-pressed="false" title="The page only">Preview</button>
+        </span>
+        <button type="button" class="bare mono chip ed-btn" id="ed-preview-size" title="Switch the preview between desktop and phone width" hidden>Desktop</button>
         <button type="button" class="bare mono chip chip-solid ed-btn" id="ed-save" disabled>Save</button>
     </header>
     <div class="ed-lint mono" id="ed-lint" hidden></div>
@@ -169,11 +220,16 @@
                 <p class="muted">Chrome and Edge save in place. Brave does too once <span class="mono-data">brave://flags/#file-system-access-api</span> is enabled; without it (or in other browsers) Save downloads the changed files instead. This page is listed in <span class="mono-data">.vercelignore</span>, so it never goes live.</p>
             </div>
         </main>
+        <aside class="ed-preview" id="ed-preview" aria-label="Preview" hidden>
+            <div class="ed-preview-stage" id="ed-preview-stage"></div>
+        </aside>
     </div>
 
     <dialog class="ed-picker" id="ed-picker" aria-label="Choose a file">
         <div class="ed-picker-head">
             <input class="ed-input" id="ed-picker-filter" type="search" placeholder="Filter files" aria-label="Filter files">
+            <button type="button" class="bare mono chip ed-btn" id="ed-picker-upload">Upload from computer…</button>
+            <input type="file" id="ed-picker-file" multiple hidden>
             <form method="dialog"><button class="bare mono chip ed-btn">Close</button></form>
         </div>
         <div class="ed-picker-grid" id="ed-picker-grid"></div>

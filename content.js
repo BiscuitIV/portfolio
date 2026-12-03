@@ -4,12 +4,12 @@
 // no comments, trailing commas or expressions below this line.
 const updates = [
     {
-        "date": "2026-11-27",
-        "title": "Electronic speed controller V1 Layout Finished",
-        "text": "<strong>The LWS X ESC V1 layout is finished.</strong>",
+        "date": "2026-11-30",
+        "title": "Electronic speed controller V1.1 layout finished",
+        "text": "<strong>The LWS X ESC V1.1 layout is finished.</strong>",
         "image": {
-            "src": "lws-x/Screenshot%202026-12-02%20104330.png",
-            "alt": "LWS X ESC V1 layout design finished in KiCad"
+            "src": "lws-x/PCB%203D%20Image.png",
+            "alt": "3D view of the LWS X ESC V1.1 board in KiCad"
         },
         "link": "plane"
     },
@@ -31,10 +31,10 @@ const projects = {
         "title": "Sub-250 g Endurance Plane",
         "subtitle": "LWS X, the tenth generation of my Light-Weight System",
         "outcome": "<strong>18% lighter</strong> airframe, and a wing airfoil with <strong>2.2×</strong> the lift-to-drag ratio, picked from 1,052 I simulated",
-        "thumb": "lws-x/front-pathlines.png",
+        "thumb": "lws-x/IMG20260624213924.jpg",
         "tags": [],
         "date": "2024–2026",
-        "problem": "Fit a wing about one meter across, a battery and a 40 g payload under 250 g, and cruise at 7 m/s for 30 minutes",
+        "problem": "Build a plane with a one-meter wing that weighs under 250 g with its battery and a 40 g payload, and can cruise at 7 m/s for 30 minutes",
         "role": "Personal project · design, build, flight test",
         "tools": "Onshape · KiCad · XFoil · OpenFOAM · 3D printing",
         "results": [
@@ -45,7 +45,7 @@ const projects = {
             ],
             [
                 "2.2×",
-                "Higher wing lift-to-drag",
+                "Higher airfoil lift-to-drag",
                 "19.8 → 43.7, E205 → I.S.A. 960 airfoil"
             ],
             [
@@ -54,21 +54,21 @@ const projects = {
                 "Gen X, down from 10.1 m/s (target 7)"
             ],
             [
-                "1,052",
+                "1,050",
                 "Airfoils simulated and ranked",
                 "Batch XFoil 6.99 run at Re 60,000"
             ],
             [
-                "15 A",
+                "12 A",
                 "Custom motor controller",
                 "Sensorless ESC, STM32G0, KiCad"
             ]
         ],
         "video": "",
         "image": {
-            "src": "lws-x/Velocity Picture 3.png",
+            "src": "lws-x/Screenshot%202026-12-02%20203604.png",
             "alt": "Velocity magnitude contour of the Generation X airframe",
-            "caption": "CFD velocity magnitude around the Generation X airframe in level flight, OpenFOAM via PIFOAMUI"
+            "caption": "CFD velocity around Generation X in level flight"
         },
         "specs": {
             "title": "Generation X",
@@ -140,7 +140,7 @@ const projects = {
                         ],
                         [
                             "ESC",
-                            "2S, 15 A"
+                            "2S, 12 A"
                         ]
                     ]
                 },
@@ -199,37 +199,37 @@ const projects = {
                         "src": "lws-x/LWS%20X%20Drawing.png",
                         "width": 3508,
                         "height": 2480,
-                        "alt": ""
+                        "alt": "A drawing of the current design"
                     }
                 ],
-                "caption": "A drawing of the current design"
+                "caption": "Drawing of the current design"
             },
-            "<strong>LWS X</strong> is an ELRS-controlled plane with a wingspan of about one meter that weighs under 250 grams, battery and payload included. It is the current generation of the Light-Weight System (LWS), which I have designed, built and flown since 2024.",
-            "Nine generations took the plane from a 263 g tube glider that flew for three seconds to the 216 g Predecessor. For Generation X, I simulated 1,052 airfoils in XFoil to choose the wing section, ran OpenFOAM CFD to streamline the body, and designed my own electronics, as well as optimizing manufactured components for weight and strength.",
+            "<strong>LWS X</strong> is an ELRS-controlled plane with a one-meter wingspan that weighs under 250 grams (battery and payload included). It is the current generation of the Light-Weight System (LWS), which I have been developing and flying since 2024.",
+            "Nine generations of revisions took the plane from a 263 g tube-structured glider that flew for three seconds to the 216 g predecessor. For Generation X, I simulated 1,052 airfoils in XFoil to choose the wing section, ran OpenFOAM CFD to streamline the body, designed my own electronics, and optimized manufactured components for weight and strength.",
             {
                 "heading": "Build Requirements"
             },
             "Generation X must meet the first four requirements.",
             {
                 "list": [
-                    "<strong>Mass</strong> under 250 g including battery and payload, 210 g target",
-                    "<strong>Payload</strong> at least 40 g of electronics (camera, video transmitter, flight controller, GPS) in a protected bay, powered with at least 5 W",
-                    "<strong>Endurance</strong> 30 minutes at 15°C with full payload",
-                    "<strong>Flight</strong> steady cruise at about 7 m/s, launched by hand by one person",
+                    "<strong>Mass</strong> under 250 g including both the battery and payload, 210 g target",
+                    "<strong>Payload</strong> capability of at least 40 g of electronics (camera, video transmitter and an extra servo for a mechanism) in a protected bay, powered with at least 5 W",
+                    "<strong>Endurance</strong> 30 minutes at 15 °C with full payload",
+                    "<strong>Flight</strong> steady cruise at about 7 m/s, hand-launched by a single individual",
                     "<strong>Field use</strong> battery swaps without tools in under a minute, fits in a backpack, ready to fly within five minutes, operates from 0 to 150 meters",
-                    "<strong>Cost</strong> under $250 for airframe and propulsion, excluding electronics"
+                    "<strong>Cost</strong> under $250 for airframe and propulsion, excluding electronics (due to varying prices for custom PCBs)"
                 ]
             },
-            "Regulatory and safety requirements are also being put into consideration: FPV frequency selection, lighting for night flying, and privacy and local laws.",
+            "Regulatory and safety requirements are also being considered: FPV frequency selection, lighting for night flying, and privacy and local laws.",
             {
                 "heading": "Airfoil Selection"
             },
-            "<strong>Design Re: 60,000.</strong> Early simulations tested close to 8 m/s for level flight, about Re 60,000 on the 110 mm chord, so the airfoils were ranked there. Flight simulations now put Generation X at 7.45 m/s, closer to the 7 m/s cruise target: Re about 56,100 at sea level in the standard atmosphere, so the design Re is slightly conservative.",
+            "<strong>Design Re: 60,000.</strong> Early simulations put level flight at over 8 m/s, about Re 60,000 on the 110 mm chord, so the airfoils were simulated and ranked at that value. Flight simulations now put Generation X at 7.45 m/s, closer to the 7 m/s cruise target: Re about 56,100 at sea level in the standard atmosphere, so the design Re is currently slightly conservative.",
             {
                 "figure": "reynolds"
             },
             "<strong>Choice: I.S.A. 960.</strong> Its best lift-to-drag ratio is 43.7, at 4.75°. That ranks it fourth of the 930 airfoils that converged in the cruise window and meet the 8 mm thickness minimum, within 3% of the top result of 45.0.",
-            "Other airfoils ranked higher, although thickness was a priority for manufacturability. The I.S.A. 960 is 10.4 mm thick with 5.7% camber, and in particular maintains a high lift-to-drag ratio through a wide range of angles of attack.",
+            "Other airfoils ranked higher, but thickness was a priority for manufacturability. The I.S.A. 960 is 10.4 mm thick with 5.7% camber, and in particular it maintains a high lift-to-drag ratio over a wide range of angles of attack.",
             {
                 "figure": "sweep"
             },
@@ -239,30 +239,30 @@ const projects = {
                     "<strong>Sweep.</strong> 1,052 airfoils were run through XFoil 6.99, the panel-method solver airfoiltools.com also uses, with these settings:",
                     {
                         "list": [
-                            "<strong>Sources</strong> coordinates from airfoiltools, the UIUC Airfoil Coordinates Database or the AeroSandbox database",
-                            "<strong>Geometry</strong> every file converted to Selig format, and 103 blunt trailing edges closed",
+                            "<strong>Sources</strong> coordinates from airfoiltools, the UIUC Airfoil Coordinates Database and the AeroSandbox database",
+                            "<strong>Geometry</strong> every file converted to Selig format; 103 had trailing edges that weren't fully closed",
                             "<strong>Solver</strong> Re 60,000, Ncrit 9, 160 panels",
                             "<strong>Sweep</strong> α −5° to 15° in 0.25° steps, 77,438 converged points",
                             "<strong>Output</strong> polars and cruise-window metrics, ranked in an interactive tool to sort, filter and compare polars"
                         ]
                     },
-                    "<strong>Metric and filters.</strong> They were ranked by best lift-to-drag ratio (Cl/Cd) between 0° and 5°, the angles the wing sees in cruise with its 4.5° incidence. Candidates had to fall within a range of cambers and be more than 8 mm thick at the 110 mm chord, so the wing can be built from balsa and PLA with room for a spar. 1,050 converged in the cruise window, and 930 of those meet the thickness minimum.",
+                    "<strong>Metric and filters.</strong> They were ranked by best lift-to-drag ratio (Cl/Cd) between 0° and 5°, the range that holds the cruise angle of attack (the 4.5° incidence). Candidates had to fall within a range of cambers and be more than 8 mm thick at the 110 mm chord, so the wing can be built from balsa and PLA with room for a spar. 1,050 converged in the cruise window, and 930 of those meet the thickness minimum.",
                     "The selection followed five steps, from operating conditions to a buildable airfoil:",
                     {
                         "list": [
                             "<strong>Reynolds number</strong> about 60,000, from early flight tests near 8 m/s on the 110 mm chord between 0 and 150 meters",
                             "<strong>Goal metric</strong> best Cl/Cd between 0° and 5°, the cruise window",
-                            "<strong>Camber and thickness</strong> a range of cambers and a maximum thickness above 8 mm, which 930 of the converged airfoils meet",
-                            "<strong>Polars at optimal angle</strong> Cl, Cl/Cd and the drag polar at each airfoil's best angle, with 1,050 ranked",
-                            "<strong>Fabrication and metrics</strong> the I.S.A. 960: 10.4 mm thick, 5.7% camber, Cl/Cd 43.7 from 4.5° (the incidence) to 4.75° (its best)"
+                            "<strong>Camber and thickness</strong> a minimum thickness of 8 mm, which 930 of the converged airfoils meet",
+                            "<strong>Polars at optimal angle</strong> Cl, Cl/Cd, and the drag polar at each airfoil's best angle were used to rank all 1,050",
+                            "<strong>Fabrication and metrics</strong> the I.S.A. 960 is 10.4 mm thick, has 5.7% camber and holds a Cl/Cd of 43.7 (rounded) from 4.5° (the incidence) to 4.75° (its best)"
                         ]
                     }
                 ]
             },
-            "<strong>Versus the E205</strong> used up to Generation Nine, the E205 at its best point in the cruise window and the I.S.A. 960 at the 4.5° incidence, both at Re 60,000:",
+            "<strong>Compared with the E205</strong> used up to Generation Nine (the E205 at its best point in the cruise window, the I.S.A. 960 at the 4.5° incidence, both at Re 60,000):",
             {
                 "list": [
-                    "<strong>Drag</strong> Cd 0.0329 → 0.0223, about 32% lower",
+                    "<strong>Drag</strong> Cd 0.0329 → 0.0223, roughly 32% lower",
                     "<strong>Lift</strong> Cl 0.651 → 0.977, about 50% higher",
                     "<strong>Lift-to-drag</strong> Cl/Cd 19.8 → 43.7, about 2.2 times higher"
                 ]
@@ -276,8 +276,8 @@ const projects = {
             {
                 "heading": "OpenFOAM CFD Simulation"
             },
-            "PIFOAMUI is a browser interface I built with Claude Code for OpenFOAM 13, the open-source CFD toolkit. With it I no longer write OpenFOAM case files by hand, so I can test an aerodynamic change between builds.",
-            "I used PIFOAMUI to run CFD on Generations Nine and X to analyze and refine the modern aero design.",
+            "PIFOAMUI is a browser interface I built using Claude Code for OpenFOAM 13, the open-source CFD toolkit. I built it to customize my CFD workflow and to support ARM devices. With PIFOAMUI, I can test aerodynamic changes between builds much faster.",
+            "I used PIFOAMUI to run CFD on Generation Nine for analysis and review. Now I am using it to analyze and refine the current aerodynamic design.",
             {
                 "media": [
                     {
@@ -287,36 +287,58 @@ const projects = {
                         "alt": "Front view of the Generation X wing as a black bar, with pathlines colored by velocity from 7 to 10 m/s: air speeds up over the top of the wing and slows below it"
                     }
                 ],
-                "caption": "Pathlines around the Generation X wing from the front, colored by velocity magnitude: air speeds up over the wing and slows beneath it"
+                "caption": "Pathlines around the Generation X wing, colored by velocity"
             },
             "PIFOAMUI is open source on GitHub under GPL-3.0: <a class=\"link\" href=\"https://github.com/BiscuitIV/PIFOAMUI\" target=\"_blank\" rel=\"noopener\">github.com/BiscuitIV/PIFOAMUI</a>",
             {
                 "heading": "Custom PCB Boards"
             },
-            "The ESC was designed in KiCad to drive the 2003.5 motor on 2S at up to 15 A.",
-            "As the motor spins, each phase generates a voltage (back-EMF), and the ESC compares it with a virtual neutral point to decide when to switch phases.",
+            "The ESC was designed in KiCad to drive the 2003.5 motor on 2S continuously at 12 A.",
+            "As the motor spins, each phase generates a voltage that returns to the ESC (back-EMF). The ESC compares it with a virtual neutral point to decide when to switch phases.",
             {
                 "media": [
                     {
-                        "src": "lws-x/web/esc-v1-schematic.png",
-                        "width": 3508,
-                        "height": 2480,
-                        "alt": "LWS X ESC V1 schematic: BEMF sensing, current sense, gate driver, LDO, MCU, power input, voltage sense, three half-bridges, connections and test points"
+                        "src": "lws-x/ESC%20V1-1.png",
+                        "width": 2339,
+                        "height": 1654,
+                        "alt": "ESC V1.1 schematic in KiCad: sensing, gate driver, MCU and three half-bridges on one board"
                     }
                 ],
-                "caption": "ESC V1 schematic in KiCad: sensing, gate driver, MCU and three half-bridges on one board · <a class=\"link\" href=\"lws-x/ESC%20V1.pdf\" target=\"_blank\" rel=\"noopener\">PDF</a>"
+                "caption": "ESC V1.1 schematic"
             },
-            "The flight controller uses an STM32F405, paired with an ICM-42688-P IMU, a BMP280 barometer, an MMC5983MA magnetometer, and a SAM-M10Q GPS. Three buck converters supply 3.3 V, 5 V and the servo rail from the battery, with isolated LDOs for the IMU and GPS.",
             {
                 "media": [
                     {
-                        "src": "lws-x/web/fc-v1-schematic.png",
-                        "width": 3508,
-                        "height": 2481,
-                        "alt": "LWS X FC V1 schematic: STM32F405 MCU, IMU, barometer, magnetometer, GPS, microSD, three buck converters, 3.3 V LDOs, USB-C, ELRS pads, servo and ESC ports, power LEDs and test pads"
+                        "src": "lws-x/ESC%20PCB%20Editor%20Image.png",
+                        "width": 1471,
+                        "height": 781,
+                        "alt": "ESC V1.1 board layout in the KiCad PCB editor: the six phase MOSFETs for phases A, B and C, battery pads and four mounting holes"
                     }
                 ],
-                "caption": "FC V1 schematic in KiCad: MCU, sensors, GPS, logging and power on one board · <a class=\"link\" href=\"lws-x/FC%20V1.pdf\" target=\"_blank\" rel=\"noopener\">PDF</a>"
+                "caption": "ESC V1.1 layout"
+            },
+            {
+                "media": [
+                    {
+                        "src": "lws-x/PCB%203D%20Image.png",
+                        "width": 1624,
+                        "height": 952,
+                        "alt": "3D view of the finished ESC V1.1 board in KiCad, with six MOSFETs in the middle and a mounting hole at each corner"
+                    }
+                ],
+                "caption": "ESC V1.1 in 3D"
+            },
+            "The flight controller uses an STM32F405, paired with an ICM-42688-P IMU, a BMP280 barometer, an MMC5983MA magnetometer, and a SAM-M10Q GPS. Three buck converters supply 3.3 V, 5 V, and the servo rail from the battery, with isolated LDOs for the IMU and GPS.",
+            {
+                "media": [
+                    {
+                        "src": "lws-x/FC%20V0-1.png",
+                        "width": 2339,
+                        "height": 1654,
+                        "alt": "FC V0.1 schematic in KiCad: MCU, sensors, GPS, logging and power on one board"
+                    }
+                ],
+                "caption": "FC V0.1 schematic"
             },
             {
                 "heading": "Ten Generations of Airframe"
@@ -331,27 +353,16 @@ const projects = {
                         "alt": "CAD wireframe of LWS X: long straight wing with winglets, a split fuselage and a tail boom carrying the tail surfaces"
                     }
                 ],
-                "caption": "LWS X in CAD: one-metre wing and split airframe"
+                "caption": "LWS X in CAD"
             },
-            "<strong>Wing.</strong> The chord is 110 mm at 4.5° incidence, up from 100 mm at 0° in the first generation. Each half of the wing is 486 mm wide.",
-            "<strong>Propulsion.</strong> A 2003.5 motor on a 2S 15 A ESC drives a 7-inch 7x4.5 bi-blade propeller, up from the 6-inch propeller of the first three generations.",
-            "<strong>Power.</strong> The custom 2S 1200 mAh battery weighs 56 g and stores about 8.9 Wh. Compared with the earlier 2S 720 mAh pack, it holds roughly 67% more energy and weighs 53% more. Custom PCBs replace off-the-shelf boards to save weight.",
-            {
-                "media": [
-                    {
-                        "src": "lws-x/Airfoil.png",
-                        "width": 1447,
-                        "height": 675,
-                        "alt": "CAD render of a wing rib with lightening cutouts"
-                    }
-                ],
-                "caption": "Wing rib in CAD, with lightening cutouts to save weight"
-            },
-            "<strong>Nine generations, from 263 g to 216 g.</strong> I had never flown an RC plane when the project began, so the early generations taught me to fly as much as they tested the aircraft, and every revision got crash-tested. As a result, rigidity and quality of fabrication have become larger priorities in design considerations.",
+            "<strong>Wing.</strong> The chord is 110 mm at a 4.5° incidence, compared with 100 mm at 0° in the first generation. Each wing half spans 486 mm.",
+            "<strong>Propulsion.</strong> A 2003.5 motor on a 2S 12 A ESC drives a 7-inch 7×4.5 bi-blade propeller, larger than the 6-inch propeller used in the first three generations.",
+            "<strong>Power.</strong> The custom 2S 1200 mAh battery weighs 56 g and stores about 8.9 Wh. Compared with the earlier 2S 720 mAh pack, it holds roughly 67% more energy and weighs 53% more, for a better overall energy density. Custom PCBs will replace the off-the-shelf boards to save weight.",
+            "<strong>Nine generations, from 263 g to 216 g.</strong> At the beginning of this project, I had never flown an RC plane, so the early generations taught me to fly as much as they tested the aircraft. Each revision got crash-tested; as a result, rigidity and quality of fabrication have become larger priorities in design considerations.",
             {
                 "figure": "timeline"
             },
-            "<strong>Gen 1 · Tube glider.</strong> At 263 g, the first prototype was already over the target. It used carbon fiber tubes for the wing and fuselage, so I could move components along them to balance it. I built it in under a month, and it crashed three times on a rough asphalt runway: the tube fuselage was too flexible (resulting in a torsional deformity) to fly well.",
+            "<strong>Gen 1 · Tube glider.</strong> At 263 g, the first prototype was well over the target. It used carbon fiber tubes for the wing and fuselage, so components could be shifted around to balance it. It crashed three times on a rough asphalt runway: the tube fuselage proved too flexible to fly, twisting under load.",
             {
                 "media": [
                     {
@@ -373,10 +384,10 @@ const projects = {
                         "alt": "Overhead ground test of the first-generation glider with its covered wing"
                     }
                 ],
-                "caption": "Generation 1, the 263 g tube glider: assembled airframe, walk-around and ground test"
+                "caption": "Generation 1, the 263 g tube glider"
             },
-            "<strong>Gens 4–8 · Two-piece frame.</strong> Generations Four to Eight used a two-piece frame, one piece per side with the components inside, which I tried in cardboard, balsa and carbon fiber.",
-            "Over those revisions a flap linkage replaced the string-and-pulley servo system and the wing mount became adjustable. A 2207 motor and 5 g servos replaced the originals, and I stripped down the ESC and receiver.",
+            "<strong>Gens 4–8 · Two-piece frame.</strong> Generations Four to Eight used a two-piece frame, one piece per side with the components inside, which I tested in cardboard and balsa.",
+            "Over those revisions I replaced the string-pulley servo system with flap linkages. A 2207 motor, 5 g servos, a smaller ESC and a stripped-down receiver replaced the originals.",
             {
                 "media": [
                     {
@@ -386,25 +397,25 @@ const projects = {
                         "alt": "Blue 3D-printed tail surface with an integrated servo mount, held in hand"
                     }
                 ],
-                "caption": "3D-printed tail surface with integrated servo mount, two-piece frame era, January 2025"
+                "caption": "3D-printed tail with servo mount, January 2025"
             },
-            "<strong>Gen 9 · The Predecessor.</strong> At 216 g, it brought the plane under 250 g. Its balsa frame gave a balance of stiffness and weight.",
+            "<strong>Gen 9 · The predecessor.</strong> At 216 g, it brought the plane under 250 g. Its balsa frame improved rigidity and cut weight.",
             {
                 "media": [
                     {
                         "src": "lws-x/IMG20260624213924.jpg",
                         "width": 713,
                         "height": 951,
-                        "alt": "The Predecessor mid-build on a table: red-covered wing, balsa frame, printed tail parts and transmitter"
+                        "alt": "The predecessor mid-build on a table: red-covered wing, balsa frame, printed tail parts and transmitter"
                     },
                     {
                         "src": "lws-x/IMG20260806213745.jpg",
                         "width": 713,
                         "height": 951,
-                        "alt": "The Predecessor held in one hand, ready for a hand launch"
+                        "alt": "The predecessor held in one hand, ready for a hand launch"
                     }
                 ],
-                "caption": "The Predecessor: wing and balsa frame mid-build, and ready for hand launch"
+                "caption": "The predecessor, mid-build and ready to launch"
             },
             {
                 "media": [
@@ -412,10 +423,10 @@ const projects = {
                         "src": "lws-x/web/gen9-flight.mp4",
                         "width": 1280,
                         "height": 720,
-                        "alt": "Flight test of the Predecessor over a park field at dusk"
+                        "alt": "Flight test of the predecessor over a park field at dusk"
                     }
                 ],
-                "caption": "The Predecessor in flight"
+                "caption": "The predecessor in flight"
             },
             {
                 "media": [
@@ -426,7 +437,7 @@ const projects = {
                         "alt": "Flat lay of 3D-printed parts from successive LWS generations, including frame plates, mounts and wheels"
                     }
                 ],
-                "caption": "3D-printed parts from successive LWS generations"
+                "caption": "3D-printed parts from earlier generations"
             },
             {
                 "heading": "Next Up"
@@ -434,22 +445,22 @@ const projects = {
             {
                 "list": [
                     "<strong>Cruise at 7 m/s</strong> further aerodynamic revision to bring level flight from 7.45 m/s down to the target",
-                    "<strong>ESC and flight controller</strong> PCBs in design for more features and lower weight",
-                    "<strong>Lighter structure</strong> carbon fiber under consideration for the airframe",
-                    "<strong>Payload and endurance</strong> fly the 40 g payload of camera, video transmitter, flight controller and GPS, and test the 30-minute endurance target"
+                    "<strong>ESC and flight controller</strong> the PCBs are in design for more features and lower weight",
+                    "<strong>Lighter structure</strong> material considerations for a lower-weight airframe",
+                    "<strong>Payload and endurance</strong> fly the 40 g payload (camera, video transmitter and servo) and test the 30-minute endurance target"
                 ]
             }
         ]
     },
     "printer": {
         "title": "DIY 3D Printer",
-        "subtitle": "A cartesian printer with an aluminum frame I milled by hand",
+        "subtitle": "A Cartesian printer with an aluminum frame I milled by hand",
         "outcome": "Designed in Onshape and <strong>assembled in four months</strong>, with a custom accelerometer board that helps it print fast without ringing",
-        "thumb": "across-the-years/printer-complete.jpg",
+        "thumb": "across-the-years/printer-first-assembly.jpg",
         "image": {
             "src": "across-the-years/printer-complete.jpg",
             "alt": "3D printer assembled with green printed corner brackets and feet, Raspberry Pi and control board",
-            "caption": "The printer assembled with its green printed brackets and feet, March 2026; the build is paused while I am at college"
+            "caption": "The assembled printer, March 2026"
         },
         "tags": [
             "CAD",
@@ -457,7 +468,7 @@ const projects = {
             "Fabrication"
         ],
         "date": "2025–Now",
-        "problem": "Design and build a cartesian 3D printer, and tune it to print fast without ringing",
+        "problem": "Design and build a Cartesian 3D printer, and tune it to print fast without ringing",
         "role": "Personal project · design, sourcing, build",
         "tools": "Onshape · KiCad · Raspberry Pi",
         "results": [
@@ -551,12 +562,12 @@ const projects = {
             ]
         },
         "text": [
-            "<strong>This 3D printer</strong> is a cartesian machine of my own design, modeled in Onshape. I sourced the parts in November 2025 and had it assembled with its printed parts by March 2026. The build paused when I started college and is still in progress.",
+            "<strong>This 3D printer</strong> is a Cartesian machine of my own design, modeled in Onshape. It was the first machine I designed from scratch. Each component was designed for 3D printing: no overhangs, rounded edges and large flat faces on the build plate. The build paused when I started college and is still in progress.",
             {
                 "heading": "An aluminum frame I milled by hand, with twin lead screws and a belt-driven gantry"
             },
-            "The frame is 2020 aluminum extrusion that I milled by hand on a manual mill. Twin 8 mm lead screws lift the gantry on smooth rods, and the gantry itself runs on linear rails with a 10 mm belt. The aluminum build plate also moves on smooth rods, over a 180 × 180 × 220 mm build volume.",
-            "Four NEMA 17 motors drive it: two 42 mm motors for the vertical axis, and two 48 mm motors for the gantry and build plate. The toolhead uses an HGX-LITE extruder; a 3010 axial fan cools the hotend and two 4010 radial fans cool the print. Printed brackets and feet tie the frame together, and a Raspberry Pi sits beside the main control board.",
+            "The frame is 2020 aluminum extrusion that I milled myself on a manual mill. Twin 8 mm lead screws lift the gantry on smooth rods, and the gantry itself runs on linear rails with a 10 mm belt. The aluminum build plate also moves on smooth rods, over a 180 × 180 × 220 mm build volume.",
+            "Four NEMA 17 motors drive it: two 42 mm motors for the vertical axis, and two 48 mm motors for the gantry and build plate. The toolhead uses an HGX-LITE extruder; a 3010 axial fan cools the hotend and two 4010 radial fans cool the print. Printed brackets tie the frame together. Although the current version uses stiff PLA feet, I am hoping to use TPU or silicone for vibration absorption in the future. A Raspberry Pi runs Klipper beside the main control board.",
             {
                 "media": [
                     {
@@ -566,7 +577,7 @@ const projects = {
                         "alt": "CAD line render of the 3D printer: aluminum extrusion frame, gantry, toolhead and lead screws"
                     }
                 ],
-                "caption": "CAD line render of the printer's aluminum extrusion frame, gantry and lead screws"
+                "caption": "The printer in CAD"
             },
             {
                 "media": [
@@ -583,12 +594,12 @@ const projects = {
                         "alt": "First assembly of the 3D printer frame with gantry, toolhead and control boards wired on a desk"
                     }
                 ],
-                "caption": "From parts to first assembly: the November 2025 parts, and the frame wired up in December"
+                "caption": "Parts in November 2025, first assembly in December"
             },
             {
                 "heading": "Vibration Tracker V1.0, an accelerometer board I designed to reduce ringing"
             },
-            "To tune the printer's input shaping, I designed an accelerometer board in KiCad. Input shaping measures the frame's resonant frequencies and filters them out of the motion, so the printer can run faster without ringing in the prints.",
+            "To tune the printer's input shaping, I designed an accelerometer board in KiCad. The board measures the frame's resonant frequencies, and input shaping filters them out of the motion, so the printer can run faster without ringing in the prints.",
             "The board carries an SPI accelerometer and a 1.8 V regulator, and connects through six pads: 3.3 V, ground and the four SPI lines.",
             {
                 "media": [
@@ -605,7 +616,7 @@ const projects = {
                         "alt": "KiCad layout of the Vibration Tracker: accelerometer U1, regulator U2 and GND, CS, SCLK, MOSI, MISO and 3V3 pads"
                     }
                 ],
-                "caption": "Vibration Tracker V1.0, the 3D printer's accelerometer board for input-shaping resonance tuning: an SPI accelerometer and 1.8 V regulator, December 2025"
+                "caption": "Vibration Tracker V1.0, December 2025"
             }
         ]
     },
@@ -615,9 +626,9 @@ const projects = {
         "outcome": "Our S500, carrying the tennis-ball mechanism I designed, placed <strong>3rd of 12</strong> at the 2023 STEM-ED Aero Robotics Competition. I also built two FPV quads from parts and designed my own <strong>56 g</strong> carbon fiber frame",
         "thumb": "web/aviation-club-bench.jpg",
         "image": {
-            "src": "web/aviation-club-bench.jpg",
-            "alt": "S500 quadcopter on a workshop bench beside a Flysky transmitter, with the payload servo wired to the rear arm",
-            "caption": "The S500 on the bench, with the payload servo wired to the rear arm"
+            "src": "web/Aviation%20Club%20Me%20Shot.jpeg",
+            "alt": "Holding the S500 quadcopter with its tennis-ball payload mechanism on the competition field, under a team tent",
+            "caption": "The S500 with its payload mechanism"
         },
         "tags": [
             "Aero",
@@ -647,7 +658,7 @@ const projects = {
             ]
         ],
         "text": [
-            "<strong>These drones</strong> are my high school club's competition entry, a tennis-ball payload carried on an S500 quadcopter, the three FPV quads that were my first builds, and the carbon fiber frame I designed for one of them.",
+            "<strong>These drones</strong> are my high school club's competition entry (a tennis-ball payload carried on an S500 quadcopter), the three FPV quads that were my first builds, and the carbon fiber frame I designed for one of them.",
             {
                 "heading": "Aviation Club"
             },
@@ -655,13 +666,13 @@ const projects = {
             {
                 "media": [
                     {
-                        "src": "web/Aviation%20Club%20Me%20Shot.jpeg",
+                        "src": "web/WhatsApp%20Image%202026-10-28%20at%207.44.36%20PM.jpeg",
                         "width": 1500,
                         "height": 2000,
-                        "alt": "Holding the S500 with the payload mechanism fitted underneath, on a sunny competition field"
+                        "alt": "In a booth, working on the drone"
                     }
                 ],
-                "caption": "Carrying the S500 onto the field at the 2023 STEM-ED Aero Robotics Competition, payload fitted underneath"
+                "caption": "Working on the drone in our booth"
             },
             {
                 "media": [
@@ -672,7 +683,18 @@ const projects = {
                         "alt": "CAD line render of the tennis-ball payload mechanism: a tray with perforated side walls, slots and curved stops"
                     }
                 ],
-                "caption": "The tennis-ball payload mechanism in CAD: a tray with perforated walls and curved stops"
+                "caption": "Tennis-ball payload mechanism in CAD"
+            },
+            {
+                "media": [
+                    {
+                        "src": "image5.webp",
+                        "width": 640,
+                        "height": 480,
+                        "alt": "The field at the 2023 STEM-ED Aero Robotics Competition"
+                    }
+                ],
+                "caption": "The 2023 competition field"
             },
             {
                 "media": [
@@ -683,13 +705,13 @@ const projects = {
                         "alt": "The d.Aviation S500 quadcopter climbing and descending over a field with a load hanging on a line"
                     }
                 ],
-                "caption": "The d.Aviation S500 climbing and descending over a field, with a load slung on a line below"
+                "caption": "The S500 in flight"
             },
             {
                 "heading": "FPV Drones"
             },
             "FPV quads, flown through a live camera feed, were my first builds. I fly a tiny whoop, a 3.5-inch and a 5-inch.",
-            "For the 3.5-inch and the 5-inch I ordered every part and assembled each quad by hand. I then configured the firmware in Betaflight and tuned the PID loops myself, and I still use Betaflight to debug them.",
+            "For the 3.5-inch and the 5-inch, I ordered every part and assembled each quad by hand. I then configured the firmware in Betaflight and tuned the PID loops myself, and I still use Betaflight to debug them.",
             {
                 "media": [
                     {
@@ -699,7 +721,7 @@ const projects = {
                         "alt": "3.5-inch carbon-frame FPV quadcopter with a strapped battery on a wooden floor"
                     }
                 ],
-                "caption": "The 3.5-inch quad: a carbon frame with the battery strapped on top"
+                "caption": "3.5-inch quad"
             },
             {
                 "media": [
@@ -710,7 +732,7 @@ const projects = {
                         "alt": "Tiny whoop, a micro ducted quadcopter, lifting off a hallway floor"
                     }
                 ],
-                "caption": "The tiny whoop lifting off a hallway floor, March 2023"
+                "caption": "Tiny whoop"
             },
             {
                 "media": [
@@ -718,10 +740,10 @@ const projects = {
                         "src": "web/WhatsApp%20Image%202026-10-30%20at%2011.57.25%20AM.jpeg",
                         "width": 1200,
                         "height": 1600,
-                        "alt": "5-inch FPV Drone"
+                        "alt": "5-inch FPV drone"
                     }
                 ],
-                "caption": "5-inch FPV Drone"
+                "caption": "5-inch quad"
             },
             {
                 "media": [
@@ -732,12 +754,12 @@ const projects = {
                         "alt": "FPV quadcopter flight clip filmed in portrait, December 2023"
                     }
                 ],
-                "caption": "An FPV quad flight, December 2023"
+                "caption": "FPV quad flight"
             },
             {
                 "heading": "FPV Drone Frame"
             },
-            "I modeled the frame in Onshape, built it and flew it. It replaced the old frame on my 3-inch FPV quad.",
+            "I modeled the frame in Onshape, built it and flew it. It replaced the old frame on my 3.5-inch FPV quad, which started as a 3-inch.",
             "I designed it to be light and strong. Stacked plates on standoffs hold the electronics, and cutouts in the plates and arms remove material the frame doesn't need for strength. Over four versions, V1 to V4, I refined the weight and the overall structure.",
             {
                 "media": [
@@ -748,7 +770,7 @@ const projects = {
                         "alt": "Rendered blue quadcopter frame with stacked plates on dark standoffs and triangular cutouts"
                     }
                 ],
-                "caption": "Frame Render V4: stacked plates on standoffs, with lightening cutouts in the plates and arms"
+                "caption": "Frame V4 render"
             },
             {
                 "media": [
@@ -759,7 +781,7 @@ const projects = {
                         "alt": "CAD line render of a quadcopter frame with stacked plates and four arms"
                     }
                 ],
-                "caption": "The frame in CAD: four arms under a two-plate stack"
+                "caption": "Frame in CAD"
             },
             {
                 "media": [
@@ -770,7 +792,7 @@ const projects = {
                         "alt": "Exploded-assembly animation of the blue quadcopter frame"
                     }
                 ],
-                "caption": "Exploded-assembly animation of the drone frame: plates, standoffs and fasteners"
+                "caption": "Frame exploded view"
             }
         ]
     },
@@ -783,7 +805,7 @@ const projects = {
         "image": {
             "src": "across-the-years/radio-dock-cad.png",
             "alt": "CAD line render of a radio dock for six radios, split into two halves of three pockets each",
-            "caption": "CAD line render of the dock for six radios, split into two halves of three pockets each"
+            "caption": "The radio dock in CAD"
         },
         "tags": [
             "CAD",
@@ -823,7 +845,7 @@ const projects = {
                         "alt": "Manufacturer product photo of the green Motorola T600 radio, side view"
                     }
                 ],
-                "caption": "The printed radio dock in use, April 2026, beside the manufacturer's photo of the Motorola T600 it was designed around"
+                "caption": "The printed dock, April 2026, and the Motorola T600"
             }
         ]
     },
@@ -837,7 +859,7 @@ const projects = {
         ],
         "date": "Various",
         "text": [
-            "<strong>Not every part is a project.</strong> Most of these projects, although unfinished have incrementally taught me engineering principles.",
+            "<strong>Not every part is a project.</strong> Most of these projects, although unfinished, have incrementally taught me engineering principles.",
             {
                 "heading": "Fume extractor"
             },
@@ -850,7 +872,7 @@ const projects = {
                         "alt": "CAD line render of the fume extractor: a fan behind a hexagonal grille, with a side cover held by four screws"
                     }
                 ],
-                "caption": "The fume extractor, designed to be battery powered"
+                "caption": "A battery-powered fume extractor"
             },
             {
                 "heading": "Beeper"
@@ -864,7 +886,7 @@ const projects = {
                         "alt": "CAD line render of the beeper: a rounded housing with a USB-C port on the front and a mechanical key switch on top"
                     }
                 ],
-                "caption": "A simple electronics project, designed to beep"
+                "caption": "A simple electronics project that beeps"
             },
             {
                 "heading": "Wallet"
@@ -878,7 +900,7 @@ const projects = {
                         "alt": "CAD line render of the wallet: a flat plate with four counterbored screw holes and a curved cutout in one side"
                     }
                 ],
-                "caption": "A thin, cheap, 3D printed wallet"
+                "caption": "A thin, cheap 3D-printed wallet"
             },
             {
                 "heading": "Radio dock"
@@ -892,7 +914,7 @@ const projects = {
                         "alt": "CAD line render of the radio dock: six radio pockets split into two halves of three"
                     }
                 ],
-                "caption": "The radio dock for six T600 radios, printed as two halves of three pockets"
+                "caption": "A dock for six T600 radios, printed in two halves"
             },
             {
                 "heading": "Filament-optimized reusable spool"
@@ -920,7 +942,7 @@ const projects = {
                         "alt": "CAD line render of the ejection pot: a tapered cylinder with a stepped bore"
                     }
                 ],
-                "caption": "A 3D printed pot with a button at the bottom for plant ejection"
+                "caption": "A pot with a button that pushes the plant out"
             },
             {
                 "heading": "Rotating screwdriver"
@@ -934,7 +956,7 @@ const projects = {
                         "alt": "CAD line render of the rotating screwdriver: a cylindrical body with a socket-head bolt in one end and an arm along its side"
                     }
                 ],
-                "caption": "A rotating screwdriver, a cylindrical body which can be rotated for higher torque applications"
+                "caption": "A screwdriver with a rotating body for more torque"
             },
             {
                 "heading": "Soil sensor"
@@ -948,7 +970,7 @@ const projects = {
                         "alt": "CAD line render of the soil sensor: a rounded head on a slotted two-prong probe"
                     }
                 ],
-                "caption": "A soil sensor meant to communicate via wifi, showing moisture, humidity, temperature, and lumens of UV &amp; light"
+                "caption": "A Wi-Fi soil sensor for moisture, humidity, temperature, UV and light"
             },
             {
                 "heading": "Trainer butterfly knife"
@@ -962,39 +984,21 @@ const projects = {
                         "alt": "CAD line render of the trainer butterfly knife with its two drilled handles open beside the blade"
                     }
                 ],
-                "caption": "A 3D printed butteryfly knife trainer"
+                "caption": "A 3D-printed butterfly knife trainer"
             }
         ]
     },
     "battery": {
         "title": "How Lithium-Ion Batteries Work",
         "subtitle": "A research write-up on the chemistry, care and safety of Li-ion cells",
-        "outcome": "A lithium-ion explainer built around <strong>two interactive 3D models</strong>: a cut-away 18650 cell and the ion shuttle inside it",
+        "outcome": "A lithium-ion explainer built around <strong>two interactive 3D models</strong>: a cutaway 18650 cell and the ion shuttle inside it",
         "tags": [
             "Research",
             "Electrochemistry"
         ],
-        "date": "2026",
-        "problem": "Explain how a lithium-ion cell stores and releases energy, why it wears out, and how to treat one safely",
-        "role": "Personal research · writing and 3D figures",
-        "tools": "Literature review · Three.js",
-        "results": [
-            [
-                "$9,000 → <$100",
-                "Cost per kWh",
-                "1991 to today"
-            ],
-            [
-                "5×",
-                "Energy density",
-                "Since 1991"
-            ],
-            [
-                "≈ 5%",
-                "Of Li-ion batteries recycled",
-                "Most end up in landfill"
-            ]
-        ],
+        "date": "2025–2026",
+        "role": "Personal research",
+        "results": [],
         "text": [
             {
                 "figure": "cell"
@@ -1003,8 +1007,8 @@ const projects = {
             {
                 "heading": "Introduction"
             },
-            "The first rechargeable lithium battery was reportedly created in 1976, and later, in 1991, the lithium-ion battery was used commercially for the first time. The battery, used by the Sony Group Corporation, had an LCO cathode and a petroleum coke anode. The concept was progressed by research from Stanley Whittingham, John B. Goodenough and Akira Yoshino.",
-            "<b>Whittingham's first rechargeable lithium battery used a titanium disulfide cathode and a lithium metal anode, and it produced just over 2 volts. In 1980, Goodenough showed that a cobalt oxide cathode could produce about 4 volts. In 1985, Yoshino replaced the reactive lithium metal anode with petroleum coke, a carbon material that lithium ions can enter, and made the first commercially viable lithium-ion battery. The three shared the 2019 Nobel Prize in Chemistry for this work.</b>",
+            "The first rechargeable lithium battery was reportedly created in 1976, and later, in 1991, the lithium-ion battery was used commercially for the first time. The battery, used by the Sony Group Corporation, had an LCO cathode and a petroleum coke anode. The concept was advanced by research from Stanley Whittingham, John B. Goodenough, and Akira Yoshino.",
+            "<strong>Whittingham's first rechargeable lithium battery initially used a titanium disulfide cathode and lithium metal anode, producing just over 2 volts. In 1980, Goodenough was able to attain 4 volts with a cobalt oxide cathode. In 1985, Yoshino replaced the reactive lithium metal anode with petroleum coke, a carbon material that lithium ions can enter, and made the first commercially viable lithium-ion battery. The three shared the 2019 Nobel Prize in Chemistry for this work.</strong>",
             "Chemical energy storage is a phenomenon that is apparent in every aspect of modern living: fuel, batteries, food, etc. Together they power our ecosystem of modern living. While batteries have existed for many decades, it has only been in recent decades that industries have shifted to reusable energy storage. Fuels such as gasoline and diesel have up to 100 times the energy density of batteries but cause rapid damage to the environment; it is for this reason that battery technology is in a race to expand battery capabilities to fill the gap in energy density and power density.",
             "Battery innovations are primarily propelled by materials science and manufacturing methods; these include finding substances and manufacturing practices that increase capacity, decrease degradation and scale up manufacturing, along with further improvements to battery capabilities. Lithium-ion batteries have become the most popular modern energy storage system, and they are credited with the rise of many modern technologies in everyday life. Even with this impact, many people still misunderstand the science behind how the batteries work.",
             "As of now, many different battery types have been developed, each using different chemical processes; what makes lithium-ion batteries notable is their energy density and power density. Their widespread use has critically reduced their cost, while research has improved their energy density. Since 1991, batteries have gone from costs of over $9,000 per kWh to under $100 per kWh, and concurrently, energy density has increased to 5 times the initial density of 1991. In these ways, this type of battery has witnessed large increases in demand and growth into new industries, from consumer electronics, grid storage and electric vehicles to planes, ships and trains. <b>Over the past 30 years, battery sales have doubled every two to three years, and costs have fallen by about 19% with each doubling of deployment.</b>",
@@ -1018,7 +1022,7 @@ const projects = {
             "<b>Lithium is the lightest metal. It has three protons and three electrons, two in its inner shell and one in its outer shell. That outer electron is far from the nucleus and shielded by the inner shell, so it takes very little energy to remove, about 520 kJ/mol (5.4 eV). Losing it leaves lithium as the Li⁺ cation, with a stable, filled shell. Removing a second electron would mean breaking into that filled shell, which takes about 7,300 kJ/mol, around 14 times as much, so lithium appears in its compounds as Li⁺ and never as Li²⁺.</b>",
             "<b>Lithium also has the most negative standard electrode potential of any element, about −3.04 V, so it gives up its electron more readily than any other element. Together with its light weight, this lets lithium-ion batteries reach high voltages and high energy densities.</b>",
             "<b>Chemists track electrons with oxidation numbers (also called oxidation states), the charge an atom would have if all of its bonds were fully ionic. An atom in a pure element has an oxidation number of 0, so lithium metal is 0 and a lithium cation is +1. Oxidation raises an atom's oxidation number and reduction lowers it. In the cathode material LiCoO₂, lithium is +1, each oxygen is −2 and cobalt is +3. When lithium leaves during charging, cobalt is oxidized to +4, which keeps the material neutral.</b>",
-            "Insulators have a large gap between their valence band and their conduction band. Semiconductors have a smaller band gap between their valence and conduction bands. Lastly, conductors have no band gap between their valence and conduction bands. <b>For this reason, the separator and electrolyte are insulators, and the electrodes and their foils are conductors. Electrons can travel through the electrodes and the external circuit but can't cross the middle of the battery.</b>",
+            "Insulators have a large gap between their valence band and their conduction band. Semiconductors have a smaller band gap between their valence and conduction bands. Lastly, conductors have no band gap between their valence and conduction bands. <b>In these terms, the separator and electrolyte are electronic insulators, and the electrodes and their foils are conductors. Electrons can travel through the electrodes and the external circuit but can't cross the middle of the battery.</b>",
             {
                 "heading": "Elementary Components and Mechanisms"
             },
@@ -1026,11 +1030,11 @@ const projects = {
             "The anode has an affinity to lose electrons, known as low electron affinity. The action of losing electrons is known in the chemistry world as oxidation, which is commonly depicted in the copper oxidation process. The cathode, meanwhile, has an affinity to gain electrons, known as high electron affinity; gaining an electron is called reduction. It is important to note that there is no chemical reaction in which reduction or oxidation takes place independently: when one material loses electrons, another material gains those electrons. It is for that reason that these chemical reactions are called oxidation-reduction reactions, or redox reactions. <b>By definition, the anode is the electrode where oxidation happens and the cathode is where reduction happens, so the names swap when the battery charges. To avoid confusion, the electrodes are often called the negative electrode (the graphite side) and the positive electrode (the metal oxide side), names that stay the same in both directions. This article uses anode and cathode for the discharge direction, which is the usual convention for batteries.</b>",
             "Using these two ideas, there is a mechanism where electrons flow out of the anode and into the cathode. If electrons were to flow directly from the anode to the cathode with a low enough resistance, this would create a short circuit, subsequently causing rapid heating within the system. Short circuits occur as a result of low resistance, but they can be categorized into lower-resistance (hard) shorts and higher-resistance (soft) shorts. <b>A short circuit is an unintended low-resistance path that lets current skip its normal route, which is why the two electrodes must never touch.</b>",
             "The heating can possibly turn into a reaction called thermal runaway, in which a battery enters an uncontrollable state of heat production. Thermal runaway is an exothermic chain reaction: the reaction rate increases with temperature, and the temperature increases with the reaction rate. In thermal runaway conditions, components decompose into flammable substances, which are ignited by the heat. The rarely seen battery explosions stem from this phenomenon.",
-            "Separators are microporous membranes that keep electrons from passing from one electrode to the other, meant to prevent short circuits within the battery. To allow lithium ions to move through the separator, an electrolyte mixture is used that goes within the separator membrane. The electrolyte is conductive to lithium ions yet still insulating of electrons. <b>In the electrolyte, a shell of solvent molecules surrounds each lithium cation and keeps it stable in the liquid. This is called solvation. Before the cation can enter an electrode, it has to shed the shell, a step called desolvation that takes energy and slows down at low temperatures.</b>",
+            "Separators are microporous membranes that keep electrons from passing from one electrode to the other, meant to prevent short circuits within the battery. To allow lithium ions to move through the separator, an electrolyte mixture is used that goes within the separator membrane. The electrolyte is conductive to lithium ions yet still insulating <b>to</b> electrons. <b>In the electrolyte, a shell of solvent molecules surrounds each lithium cation and keeps it stable in the liquid. This is called solvation. Before the cation can enter an electrode, it has to shed the shell, a step called desolvation that takes energy and slows down at low temperatures.</b>",
             "What gives lithium-ion batteries the ability to be reusable is a phenomenon called lithiation. Lithiation in lithium-ion batteries is the reversible chemical reaction in which a guest atom or molecule is inserted into a chemical structure within the lattices of the anode and cathode. Different anode and cathode materials can have different structures, including layered, spinel or olivine structures; it is important to understand that the term intercalation, similar to lithiation, is specific to layered structures only. <b>In graphite, for example, lithium ions slide into the gaps between the stacked carbon sheets, called galleries, and push the sheets slightly apart. At most one lithium fits for every six carbon atoms (LiC₆). The galleries fill in stages, every other gallery first (stage 2, LiC₁₂) and then the rest (stage 1, LiC₆), and the graphite expands by about 10%. Lithium moves back and forth between the two electrodes without changing their structures, so lithium-ion batteries are sometimes called rocking-chair batteries.</b>",
             "When discharging, electrons enter the external circuit while lithium atoms delithiate from the anode and lithiate into the cathode due to the imbalance. Because the lithium atoms each lose an electron, they each lose a negative charge, becoming positively charged (+1). The positively charged lithium atoms, also called lithium cations, move to the cathode to even out the electrons going from the anode to the cathode. This happens because when each electron reaches the cathode, there is an uneven distribution of charge, which attracts the lithium cations.",
             "<b>Inside the electrodes, the lithium is already mostly ionized. In LiC₆, each lithium atom gives its outer electron to the surrounding carbon sheets, which become negatively charged, and the lithium sits between them as Li⁺. During discharge, the graphite releases these electrons into the external circuit (oxidation) while the Li⁺ ions leave its edges, so the lithium crosses the electrolyte as a cation and its electron never travels with it. At the cathode, the arriving electrons reduce the transition metal (Co⁴⁺ to Co³⁺ in LiCoO₂) as the Li⁺ ions re-enter its layers, which keeps both electrodes electrically neutral. The overall discharge reactions are LiC₆ → C₆ + Li⁺ + e⁻ at the anode and CoO₂ + Li⁺ + e⁻ → LiCoO₂ at the cathode.</b>",
-            "To charge a battery, the roles of the electrodes switch. The anode experiences reduction while the cathode experiences oxidation; this means that electrons transferred back from the cathode to the anode create an imbalance, causing the lithium to lithiate back from the cathode into the anode as well. In the same process, the lithium cations regain an electron, becoming neutral. <b>Charging doesn't happen on its own. The charger has to push electrons against the battery's voltage, and that stores the energy the battery releases when it discharges.</b>",
+            "To charge a battery, the roles of the electrodes switch. The anode experiences reduction while the cathode experiences oxidation; this means that electrons transferred back from the cathode to the anode create an imbalance, causing the lithium to lithiate back from the cathode into the anode as well. In the same process, the lithium cations <b>re-enter the anode, where the graphite takes up the matching electrons, so the anode stays neutral</b>. <b>Charging doesn't happen on its own. The charger has to push electrons against the battery's voltage, and that stores the energy the battery releases when it discharges.</b>",
             {
                 "figure": "ions"
             },
@@ -1047,7 +1051,7 @@ const projects = {
                 "heading": "Cell Formats and Manufacturing"
             },
             "Cylindrical batteries are filled with rolled electrodes and a separator, with a liquid electrolyte poured in. Everything is tightly wound up and encased in a metal cylinder. Battery manufacturing is highly automated, allowing for further reliability and fewer defective units.",
-            "The manufacturing process for cylindrical lithium-ion batteries is complicated and requires many different processes. In slurry preparation, active materials are mixed with solvent and binder to create a slurry, which is then coated onto metal foil and dried in a controlled environment where the solvent is removed. In calendering, two cylindrical rolls compress the electrodes with pressure to reduce their thicknesses and porosities, leading to increased density and adhesion. Next, the electrodes are shaped and dimensioned, and then electrolytes are introduced and carefully filled into the battery, a step that takes weeks to complete.",
+            "The manufacturing process for cylindrical lithium-ion batteries is complicated and requires many different processes. In slurry preparation, active materials are mixed with solvent and binder to create a slurry, which is then coated onto metal foil and dried in a controlled environment where the solvent is removed. In calendering, two cylindrical rolls compress the electrodes with pressure to reduce their thicknesses and porosities, leading to increased density and adhesion. Next, the electrodes are shaped and dimensioned, and then electrolytes are introduced and carefully filled into the battery<b>. The cells then go through formation cycling and aging</b>, a step that takes weeks to complete.",
             "Prismatic cells improve space utilization and can have more flexible designs.",
             "Pouch cells don't have a strong enclosure and use a sealed flexible foil. The electrode and separator layers are stacked rather than rolled together. These can swell, causing expansion, which is often seen in consumer electronics such as laptops and phones.",
             {
@@ -1071,7 +1075,7 @@ const projects = {
             "The main principle of degradation is that coulombic efficiency can never be 100%. This means that however much charge the battery was given, the amount discharged cannot be the same, because there are always side reactions, resistance and other effects. If a battery could ever achieve a coulombic efficiency of 100%, it would be considered a perfect battery.",
             "<strong>Loss of active material</strong> is the process in which battery materials no longer participate in the main reactions. It results from many different mechanisms, including but not limited to anisotropic lithiation (when lithium unevenly enters the anode, causing expansion, stress and cracking), manufacturing defects and mechanical stress. It is more common in the anode than in the cathode due to the anode's structure and the types of degradation it develops.",
             "<strong>Loss of active lithium inventory</strong> is caused by the isolation of lithium atoms from the system. This can be caused by cracks in the anode or cathode that prevent lithium from participating in reactions. Lithium plating is when clumps of lithium develop on the surface of the anode instead of entering it, which can progressively take lithium atoms out of the system as well. Lithium plating can be accelerated by faster charging rates, low temperatures, high SoC, low SoC or defects. Lithium dendrites are when lithium plating leads to sharp structures that can pierce the separator; these sharp structures can also accelerate degradation.",
-            "<strong>The solid electrolyte interphase (SEI)</strong> is a protective film layer between the anode and the electrolyte. It is initially developed during the battery's first charge, using a specific process called formation cycling, which aims to improve battery performance by providing chemical stability. The SEI and CEI form with exposure to electrons at their respective electrodes. The first charging cycle has the greatest effect on capacity loss from electrolyte interphase formation. Some manufacturers carry out formation cycling by charging batteries very slowly, and others by charging them fast. <b>The SEI is about 10–50 nanometers thick, and any layer over about 1 nanometer already stops electrons from tunneling through it. It forms on the graphite at low potential, when solvent molecules reach the surface and are reduced into a mix of inorganic compounds, such as LiF, Li₂O and Li₂CO₃, and organic ones.</b>",
+            "<strong>The solid electrolyte interphase (SEI)</strong> is a protective film layer between the anode and the electrolyte. It is initially developed during the battery's first charge, using a specific process called formation cycling, which aims to improve battery performance by providing chemical stability. The SEI and CEI <b>(its counterpart on the cathode, described below)</b> form with exposure to electrons at their respective electrodes. The first charging cycle has the greatest effect on capacity loss from electrolyte interphase formation. Some manufacturers carry out formation cycling by charging batteries very slowly, and others by charging them fast. <b>The SEI is about 10–50 nanometers thick, and any layer over about 1 nanometer already stops electrons from tunneling through it. It forms on the graphite at low potential, when solvent molecules reach the surface and are reduced into a mix of inorganic compounds, such as LiF, Li₂O and Li₂CO₃, and organic ones.</b>",
             "When cycling, the electrolyte at the anode experiences decomposition at low potentials (reduction), while at the cathode it experiences decomposition at high potentials (oxidation). The SEI specifically aims at “preventing irreversible consumption of electrolyte and lithium ion.” The SEI layer is an electronic insulator, meaning that after its initial development it serves as an important layer of protection, blocking electrons while still letting lithium ions through. The electrolyte's chemical breakdown is reduced by the SEI layer. However, lithium is irreversibly absorbed by the SEI layer, a process that becomes more frequent as the layer grows. <b>Excessive SEI growth also thickens the electrodes, which has been shown to make cells expand and eventually fail.</b>",
             "There is also a cathode electrolyte interphase (CEI) that forms from oxidative breakdown of the electrolyte. Its effect on the battery is less critical than the SEI's in degradation and calendar life.",
             "<strong>Stoichiometric drift</strong> is how the quantities of components within the battery's chemical reactions drift into an imbalance, where certain variables inhibit the reaction efficiency of the battery. This misalignment often becomes worse and worse as battery use continues. <b>One form of this is electrode slippage, where lithium lost to side reactions pulls the anode and cathode out of alignment. As the graphite ends each charge less lithiated, its potential rises. That pushes the cathode to higher potentials for the same cell voltage and speeds up its degradation, especially in nickel-rich cathodes. Metals dissolved from the cathode can also travel to the anode and thicken its SEI, an effect called cross-talk.</b>",
@@ -1132,26 +1136,26 @@ const projects = {
                     "Salehi, R., Jiang, S., Du, X., Koch, B., Gao, J., & Taha, R. (2026). Insights into anode loss of active material mechanisms and detection algorithms. <em>Journal of Power Sources</em>, 667. <a class=\"link\" href=\"https://www.sciencedirect.com/science/article/abs/pii/S0378775325030022\" target=\"_blank\" rel=\"noopener\">sciencedirect.com</a>",
                     "Yang, Z., Tanim, T. R., Liu, H., Bloom, I., Dufek, E. J., Key, B., & Ingram, B. J. (2023). Quantitative analysis of origin of lithium inventory loss and interface evolution over extended fast charge aging in Li ion batteries. <em>ACS Applied Materials & Interfaces</em>, 15(31), 37410–37421. <a class=\"link\" href=\"https://doi.org/10.1021/acsami.3c06084\" target=\"_blank\" rel=\"noopener\">doi.org/10.1021/acsami.3c06084</a>",
                     "Du, X., Meng, F., Amirat, Y., Gao, F., & Benbouzid, M. (2024). Exploring impedance spectrum for lithium-ion batteries diagnosis and prognosis: a comprehensive review. <em>Journal of Energy Chemistry</em>, 95, 464–483. <a class=\"link\" href=\"https://www.sciencedirect.com/science/article/pii/S209549562400278X\" target=\"_blank\" rel=\"noopener\">sciencedirect.com</a>",
-                    "<b>The Royal Swedish Academy of Sciences. (2019). They developed the world's most powerful battery [Popular science background]. <a class=\"link\" href=\"https://www.nobelprize.org/uploads/2019/10/popular-chemistryprize2019.pdf\" target=\"_blank\" rel=\"noopener\">nobelprize.org</a></b>",
-                    "<b>Walter, D., Butler-Sloss, S., & Bond, K. (2024). The rise of batteries in six charts and not too many numbers. RMI. <a class=\"link\" href=\"https://rmi.org/the-rise-of-batteries-in-six-charts-and-not-too-many-numbers/\" target=\"_blank\" rel=\"noopener\">rmi.org</a></b>",
-                    "<b>IntriPlex Technologies. (n.d.). The anatomy & mechanics of a lithium-ion battery. <a class=\"link\" href=\"https://www.intriplex.com/the-anatomy-mechanics-of-a-lithium-ion-battery/\" target=\"_blank\" rel=\"noopener\">intriplex.com</a></b>",
-                    "<b>The Editors of Encyclopaedia Britannica. (n.d.). Oxidation. <em>Encyclopaedia Britannica</em>. <a class=\"link\" href=\"https://www.britannica.com/science/oxidation\" target=\"_blank\" rel=\"noopener\">britannica.com</a></b>",
-                    "<b>Khan Academy. (n.d.). Oxidation number. <a class=\"link\" href=\"https://www.khanacademy.org/science/ap-chemistry-beta/x2eef969c74e0d802:chemical-reactions/x2eef969c74e0d802:oxidation-reduction-redox-reactions/a/oxidation-number\" target=\"_blank\" rel=\"noopener\">khanacademy.org</a></b>",
-                    "<b>BioLogic. (2024). Anode vs cathode: what's the difference? <a class=\"link\" href=\"https://www.biologic.net/topics/anode-cathode-positive-and-negative-battery-basics/\" target=\"_blank\" rel=\"noopener\">biologic.net</a></b>",
-                    "<b>Chemistry LibreTexts. (2021). 8.5: Layered structures and intercalation reactions. In <em>Introduction to Inorganic Chemistry</em> (Wikibook). <a class=\"link\" href=\"https://chem.libretexts.org/Bookshelves/Inorganic_Chemistry/Introduction_to_Inorganic_Chemistry_(Wikibook)/08%3A_Ionic_and_Covalent_Solids_-_Structures/8.05%3A_Layered_Structures_and_Intercalation_Reactions\" target=\"_blank\" rel=\"noopener\">libretexts.org</a></b>",
-                    "<b>Texas A&M University. (2017). Lithium ion batteries [Student poster, CHEM 362]. <a class=\"link\" href=\"https://www.chem.tamu.edu/rgroup/marcetta/chem362/HW/2017%20Student%20Posters/Lithium%20Ion%20Batteries.pdf\" target=\"_blank\" rel=\"noopener\">chem.tamu.edu</a></b>",
-                    "<b>Peerless Electronics. (n.d.). What is a short circuit? <a class=\"link\" href=\"https://peerlesselectronics.com/blog/what-is-a-short-circuit.html\" target=\"_blank\" rel=\"noopener\">peerlesselectronics.com</a></b>",
-                    "<b>Redwood Materials. (2024). Understanding the components of lithium-ion batteries: cathode and anode. <a class=\"link\" href=\"https://www.redwoodmaterials.com/resources/cathode-and-anode/\" target=\"_blank\" rel=\"noopener\">redwoodmaterials.com</a></b>",
-                    "<b>LG Energy Solution. (2025). (Infographics #18) Types of anode materials. <em>Battery Inside</em>. <a class=\"link\" href=\"https://inside.lgensol.com/en/2025/05/infographics-18-types-of-anode-materials/\" target=\"_blank\" rel=\"noopener\">inside.lgensol.com</a></b>",
-                    "<b>Nzereogu, P. U., Omah, A. D., Ezema, F. I., Iwuoha, E. I., & Nwanya, A. C. (2022). Anode materials for lithium-ion batteries: a review. <em>Applied Surface Science Advances</em>, 9, 100233. <a class=\"link\" href=\"https://doi.org/10.1016/j.apsadv.2022.100233\" target=\"_blank\" rel=\"noopener\">doi.org/10.1016/j.apsadv.2022.100233</a></b>",
-                    "<b>Zhang, H., Yang, Y., Ren, D., Wang, L., & He, X. (2021). Graphite as anode materials: fundamental mechanism, recent progress and advances. <em>Energy Storage Materials</em>, 36, 147–170. <a class=\"link\" href=\"https://doi.org/10.1016/j.ensm.2020.12.027\" target=\"_blank\" rel=\"noopener\">doi.org/10.1016/j.ensm.2020.12.027</a></b>",
-                    "<b>Li, Y., Li, Q., Chai, J., et al. (2023). Si-based anode lithium-ion batteries: a comprehensive review of recent progress. <em>ACS Materials Letters</em>, 5(11), 2948–2970. <a class=\"link\" href=\"https://doi.org/10.1021/acsmaterialslett.3c00253\" target=\"_blank\" rel=\"noopener\">doi.org/10.1021/acsmaterialslett.3c00253</a></b>",
-                    "<b>Beers, K., & Bogart, T. (2024). Silicon-anode batteries: more energy, more risk? Exponent. <a class=\"link\" href=\"https://www.exponent.com/article/silicon-anode-batteries-more-energy-more-risk\" target=\"_blank\" rel=\"noopener\">exponent.com</a></b>",
-                    "<b>Koech, A. K., Mwandila, G., Mulolani, F., & Mwaanga, P. (2024). Lithium-ion battery fundamentals and exploration of cathode materials: a review. <em>South African Journal of Chemical Engineering</em>, 50, 321–339. <a class=\"link\" href=\"https://doi.org/10.1016/j.sajce.2024.09.008\" target=\"_blank\" rel=\"noopener\">doi.org/10.1016/j.sajce.2024.09.008</a></b>",
-                    "<b>Qiao, D., Wei, X., Zhu, J., et al. (2025). Mechanism of battery expansion failure due to excess solid electrolyte interphase growth in lithium-ion batteries. <em>eTransportation</em>, 25, 100450. <a class=\"link\" href=\"https://doi.org/10.1016/j.etran.2025.100450\" target=\"_blank\" rel=\"noopener\">doi.org/10.1016/j.etran.2025.100450</a></b>",
-                    "<b>Dose, W. M., Xu, C., Grey, C. P., & De Volder, M. F. L. (2020). Effect of anode slippage on cathode cutoff potential and degradation mechanisms in Ni-rich Li-ion batteries. <em>Cell Reports Physical Science</em>, 1(11), 100253. <a class=\"link\" href=\"https://doi.org/10.1016/j.xcrp.2020.100253\" target=\"_blank\" rel=\"noopener\">doi.org/10.1016/j.xcrp.2020.100253</a></b>",
-                    "<b>Suk, S., Yoo, N., Lee, Y., et al. (2025). Understanding cross-talk-induced anode slippage in high-voltage mid-Ni NCM/graphite full cells. <em>Science and Technology of Advanced Materials</em>, 26(1), 2502324. <a class=\"link\" href=\"https://doi.org/10.1080/14686996.2025.2502324\" target=\"_blank\" rel=\"noopener\">doi.org/10.1080/14686996.2025.2502324</a></b>",
-                    "<b>TYCORUN. (2023). An ultimate guide to battery charging voltage. <a class=\"link\" href=\"https://www.tycorun.com/blogs/news/battery-charging-voltage\" target=\"_blank\" rel=\"noopener\">tycorun.com</a></b>"
+                    "The Royal Swedish Academy of Sciences. (2019). They developed the world's most powerful battery [Popular science background]. <a class=\"link\" href=\"https://www.nobelprize.org/uploads/2019/10/popular-chemistryprize2019.pdf\" target=\"_blank\" rel=\"noopener\">nobelprize.org</a>",
+                    "Walter, D., Butler-Sloss, S., &amp; Bond, K. (2024). The rise of batteries in six charts and not too many numbers. RMI. <a class=\"link\" href=\"https://rmi.org/the-rise-of-batteries-in-six-charts-and-not-too-many-numbers/\" target=\"_blank\" rel=\"noopener\">rmi.org</a>",
+                    "IntriPlex Technologies. (n.d.). The anatomy &amp; mechanics of a lithium-ion battery. <a class=\"link\" href=\"https://www.intriplex.com/the-anatomy-mechanics-of-a-lithium-ion-battery/\" target=\"_blank\" rel=\"noopener\">intriplex.com</a>",
+                    "The Editors of Encyclopaedia Britannica. (n.d.). Oxidation. <em>Encyclopaedia Britannica</em>. <a class=\"link\" href=\"https://www.britannica.com/science/oxidation\" target=\"_blank\" rel=\"noopener\">britannica.com</a>",
+                    "Khan Academy. (n.d.). Oxidation number. <a class=\"link\" href=\"https://www.khanacademy.org/science/ap-chemistry-beta/x2eef969c74e0d802:chemical-reactions/x2eef969c74e0d802:oxidation-reduction-redox-reactions/a/oxidation-number\" target=\"_blank\" rel=\"noopener\">khanacademy.org</a>",
+                    "BioLogic. (2024). Anode vs cathode: what's the difference? <a class=\"link\" href=\"https://www.biologic.net/topics/anode-cathode-positive-and-negative-battery-basics/\" target=\"_blank\" rel=\"noopener\">biologic.net</a>",
+                    "Chemistry LibreTexts. (2021). 8.5: Layered structures and intercalation reactions. In <em>Introduction to Inorganic Chemistry</em> (Wikibook). <a class=\"link\" href=\"https://chem.libretexts.org/Bookshelves/Inorganic_Chemistry/Introduction_to_Inorganic_Chemistry_(Wikibook)/08%3A_Ionic_and_Covalent_Solids_-_Structures/8.05%3A_Layered_Structures_and_Intercalation_Reactions\" target=\"_blank\" rel=\"noopener\">libretexts.org</a>",
+                    "Texas A&amp;M University. (2017). Lithium ion batteries [Student poster, CHEM 362]. <a class=\"link\" href=\"https://www.chem.tamu.edu/rgroup/marcetta/chem362/HW/2017%20Student%20Posters/Lithium%20Ion%20Batteries.pdf\" target=\"_blank\" rel=\"noopener\">chem.tamu.edu</a>",
+                    "Peerless Electronics. (n.d.). What is a short circuit? <a class=\"link\" href=\"https://peerlesselectronics.com/blog/what-is-a-short-circuit.html\" target=\"_blank\" rel=\"noopener\">peerlesselectronics.com</a>",
+                    "Redwood Materials. (2024). Understanding the components of lithium-ion batteries: cathode and anode. <a class=\"link\" href=\"https://www.redwoodmaterials.com/resources/cathode-and-anode/\" target=\"_blank\" rel=\"noopener\">redwoodmaterials.com</a>",
+                    "LG Energy Solution. (2025). (Infographics #18) Types of anode materials. <em>Battery Inside</em>. <a class=\"link\" href=\"https://inside.lgensol.com/en/2025/05/infographics-18-types-of-anode-materials/\" target=\"_blank\" rel=\"noopener\">inside.lgensol.com</a>",
+                    "Nzereogu, P. U., Omah, A. D., Ezema, F. I., Iwuoha, E. I., &amp; Nwanya, A. C. (2022). Anode materials for lithium-ion batteries: a review. <em>Applied Surface Science Advances</em>, 9, 100233. <a class=\"link\" href=\"https://doi.org/10.1016/j.apsadv.2022.100233\" target=\"_blank\" rel=\"noopener\">doi.org/10.1016/j.apsadv.2022.100233</a>",
+                    "Zhang, H., Yang, Y., Ren, D., Wang, L., &amp; He, X. (2021). Graphite as anode materials: fundamental mechanism, recent progress and advances. <em>Energy Storage Materials</em>, 36, 147–170. <a class=\"link\" href=\"https://doi.org/10.1016/j.ensm.2020.12.027\" target=\"_blank\" rel=\"noopener\">doi.org/10.1016/j.ensm.2020.12.027</a>",
+                    "Li, Y., Li, Q., Chai, J., et al. (2023). Si-based anode lithium-ion batteries: a comprehensive review of recent progress. <em>ACS Materials Letters</em>, 5(11), 2948–2970. <a class=\"link\" href=\"https://doi.org/10.1021/acsmaterialslett.3c00253\" target=\"_blank\" rel=\"noopener\">doi.org/10.1021/acsmaterialslett.3c00253</a>",
+                    "Beers, K., &amp; Bogart, T. (2024). Silicon-anode batteries: more energy, more risk? Exponent. <a class=\"link\" href=\"https://www.exponent.com/article/silicon-anode-batteries-more-energy-more-risk\" target=\"_blank\" rel=\"noopener\">exponent.com</a>",
+                    "Koech, A. K., Mwandila, G., Mulolani, F., &amp; Mwaanga, P. (2024). Lithium-ion battery fundamentals and exploration of cathode materials: a review. <em>South African Journal of Chemical Engineering</em>, 50, 321–339. <a class=\"link\" href=\"https://doi.org/10.1016/j.sajce.2024.09.008\" target=\"_blank\" rel=\"noopener\">doi.org/10.1016/j.sajce.2024.09.008</a>",
+                    "Qiao, D., Wei, X., Zhu, J., et al. (2025). Mechanism of battery expansion failure due to excess solid electrolyte interphase growth in lithium-ion batteries. <em>eTransportation</em>, 25, 100450. <a class=\"link\" href=\"https://doi.org/10.1016/j.etran.2025.100450\" target=\"_blank\" rel=\"noopener\">doi.org/10.1016/j.etran.2025.100450</a>",
+                    "Dose, W. M., Xu, C., Grey, C. P., &amp; De Volder, M. F. L. (2020). Effect of anode slippage on cathode cutoff potential and degradation mechanisms in Ni-rich Li-ion batteries. <em>Cell Reports Physical Science</em>, 1(11), 100253. <a class=\"link\" href=\"https://doi.org/10.1016/j.xcrp.2020.100253\" target=\"_blank\" rel=\"noopener\">doi.org/10.1016/j.xcrp.2020.100253</a>",
+                    "Suk, S., Yoo, N., Lee, Y., et al. (2025). Understanding cross-talk-induced anode slippage in high-voltage mid-Ni NCM/graphite full cells. <em>Science and Technology of Advanced Materials</em>, 26(1), 2502324. <a class=\"link\" href=\"https://doi.org/10.1080/14686996.2025.2502324\" target=\"_blank\" rel=\"noopener\">doi.org/10.1080/14686996.2025.2502324</a>",
+                    "TYCORUN. (2023). An ultimate guide to battery charging voltage. <a class=\"link\" href=\"https://www.tycorun.com/blogs/news/battery-charging-voltage\" target=\"_blank\" rel=\"noopener\">tycorun.com</a>"
                 ]
             }
         ],

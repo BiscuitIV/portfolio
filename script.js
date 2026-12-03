@@ -769,8 +769,8 @@ const figures = {
     timeline() {
         const gens = [
             ["1", "Tube glider", "carbon fiber tube wing and fuselage · E205, 100 mm chord, 0° · 2814 motor, 32 g ESC", "263 g · ~3 s flight"],
-            ["4–8", "Two-piece frame", "tube or balsa halves · flap linkage · adjustable wing mount · 2207 motor · 5 g servos", "flights of seconds"],
-            ["9", "The Predecessor", "balsa frame · 10 g ESC", "216 g · 10.1 m/s level"],
+            ["4–8", "Two-piece frame", "cardboard or balsa halves · flap linkage · adjustable wing mount · 2207 motor · 5 g servos", "flights of seconds"],
+            ["9", "The predecessor", "balsa frame · 10 g ESC", "216 g · 10.1 m/s level"],
             ["X", "Front and rear body", "PLA and balsa · I.S.A. 960, 110 mm chord, 4.5° · custom PCBs", "210 g target · 7.45 m/s level"]
         ];
         return makeFigure("pipe", `
@@ -903,16 +903,16 @@ const figures = {
     // PTC 0.25 mm, vent 0.3 mm, can wall 0.25 mm (125–250 µm measured on commercial cells, NASA NTRS 20210024752)
     cell() {
         const parts = [
-            { id: "terminal", name: "Positive terminal", text: "The cap assembly on top is the positive terminal. Under the top cover sit a PTC ring, which limits current when it heats up, and an aluminum safety vent welded at its center to the CID, the disc the cathode tab is welded to. If gas pressure bulges the vent, it tears the weld and interrupts the current (CID: current interrupt device); higher still, the vent's scored ring splits and lets the gas out." },
+            { id: "terminal", name: "Positive terminal", text: "The cap assembly on top is the positive terminal. Under the top cover sit a PTC ring, which limits current when it heats up, and an aluminum safety vent welded at its center to the CID, the disc the top collector plate's lead is welded to. If gas pressure bulges the vent, it tears the weld and interrupts the current (CID: current interrupt device); higher still, the vent's scored ring splits and lets the gas out." },
             { id: "wrap", name: "Insulating wrap", text: "A thin plastic sleeve shrunk over the can. The whole can, including the crimped rim around the positive cap, is the negative terminal, so the wrap and white plastic insulator rings on both shoulders keep it from touching other cells or metal; only the cap and a small pad in the middle of the bottom are left bare as contacts." },
             { id: "can", name: "Steel can", text: "The nickel-plated steel case is the negative terminal. A groove rolled near the top holds the cap assembly, and the rim is crimped over a plastic gasket that seals the electrolyte in and insulates the cap from the can." },
             { id: "cathode", name: "Cathode", text: "The cathode has an affinity to gain electrons (reduction). It is a metal oxide, such as LCO, NMC or LFP, coated on both sides of aluminum foil." },
-            { id: "separator", name: "Separator", text: "A microporous membrane that insulates electrons from passing from one electrode to the other, preventing short circuits, while the electrolyte in its pores lets lithium ions through." },
+            { id: "separator", name: "Separator", text: "A microporous membrane that keeps electrons from passing from one electrode to the other, preventing short circuits, while the electrolyte in its pores lets lithium ions through." },
             { id: "anode", name: "Anode", text: "The anode has an affinity to lose electrons (oxidation). It is usually graphite coated on both sides of copper foil." },
             { id: "collectors", name: "Collector plates", text: "The cell is tabless. Instead of one narrow tab per electrode, each foil is left bare along one whole edge: the aluminum edge stands out of the top of the roll and the copper edge out of the bottom. Each edge is gathered under a slotted metal plate and welded to it, so current leaves every turn of the electrode by a short path, which lowers resistance and heat. A short lead joins the top plate to the cap (+); the bottom plate is welded to the can (–). The slots let electrolyte in and gas out." },
             { id: "pin", name: "Center pin", text: "A hollow steel tube in the middle of the roll. It keeps the roll from collapsing and gives gas a path up to the vent." },
             { id: "insulators", name: "Insulator disc", text: "A plastic disc over the top collector plate keeps it and the roll's positive edge from touching the can, which is negative, where the groove narrows it. The bottom needs none: the anode's plate is welded straight to the can." },
-            { id: "electrolyte", name: "Electrolyte", text: "Lithium salts in an organic liquid, soaked into the separator and the electrodes. It is conductive to lithium ions yet still insulating of electrons." }
+            { id: "electrolyte", name: "Electrolyte", text: "Lithium salts in an organic liquid, soaked into the separator and the electrodes. It is conductive to lithium ions yet still insulating to electrons." }
         ];
         const modes = [["whole", "Whole cell"], ["cutaway", "Cutaway"], ["unrolled", "Unrolled"]];
 
@@ -922,7 +922,7 @@ const figures = {
             parts,
             tools: modes.map(([mode, name]) => `<button type="button" class="bare mono chip" data-mode="${mode}" aria-pressed="${mode === "cutaway"}">${name}</button>`).join(""),
             hint: "Hover or tap a part, or Tab to a label, to read what it does.",
-            caption: "A cylindrical 18650 cell, 18 mm across and 65 mm tall, its roll drawn with half the real number of turns, each layer about twice its real thickness · drag to rotate",
+            caption: "An 18650 cell, drawn with half the real turns and layers twice as thick · drag to rotate",
             setup(THREE, s) {
                 const { layers, turns, peel, perTurn, y: rollY } = ROLL;
                 // Both coatings are black powders, as in a real cell: graphite and the cathode oxide look the same, so the
@@ -1351,7 +1351,7 @@ const figures = {
                 <ul class="mono-data muted scene-legend">${legend.map(([name, color]) =>
                     `<li><i class="scene-dot" style="--dot: ${color}"></i>${name}</li>`).join("")}</ul>`,
             hint: "Press Discharge or Charge: each lithium leaving an electrode gives up its electron, shrinking into a Li⁺ ion that crosses the electrolyte in a shell of solvent, while the electron takes the wire. Hover or tap a part to read what it does.",
-            caption: "Inside the cell at the scale of atoms; the separator and the SEI are drawn far thinner than they really are, and the separator's pores far smaller · drag to rotate",
+            caption: "Inside the cell at the scale of atoms, the SEI and separator drawn far thinner than real · drag to rotate",
             setup(THREE, s) {
                 const out = name => s.fig.querySelector(`[data-out="${name}"]`);
                 const V = (x, y, z) => new THREE.Vector3(x, y, z);

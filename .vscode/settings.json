@@ -1,5 +1,6 @@
 {
     "liveServer.settings.port": 5501,
+    "liveServer.settings.ignoreFiles": [".vscode/**", "**/*.scss", "**/*.sass", "**/*.ts", "web/uploads/**"],
     "stm32-for-vscode.openOCDPath": false,
     "stm32-for-vscode.makePath": false,
     "stm32-for-vscode.armToolchainPath": false
